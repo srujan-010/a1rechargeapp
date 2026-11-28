@@ -19,10 +19,22 @@ final walletRepositoryProvider = Provider<WalletRepository>((ref) {
   }
 });
 
+/// Indicates whether a wallet balance refresh is currently in flight.
+final walletBalanceRefreshingProvider = StateProvider<bool>((ref) => false);
+
+/// Holds a subtle error message if the most recent balance refresh failed
+/// while preserving the last confirmed balance on screen.
+final walletBalanceErrorProvider = StateProvider<String?>((ref) => null);
+
 /// Non-Blocking Stale-While-Revalidate Wallet Balance Provider
+/// Never resets displayed balance to ₹0 during refresh; retains last confirmed
+/// balance on failure and deduplicates concurrent balance API requests.
 class WalletBalanceNotifier extends AsyncNotifier<WalletBalance> {
+  Future<WalletBalance?>? _inFlightFetch;
+  int _requestSeq = 0;
+
   @override
-  FutureOr<WalletBalance> build() {
+  FutureOr<WalletBalance> build() async {
     final userSession = ref.watch(sessionProvider).valueOrNull;
     if (userSession?.isPersonal ?? false) {
       return WalletBalance.zero();
@@ -39,68 +51,90 @@ class WalletBalanceNotifier extends AsyncNotifier<WalletBalance> {
       }
     }
 
-    // Trigger non-blocking background network refresh
-    _refreshInBackground();
+    if (cachedBalance != null) {
+      // Immediately show last confirmed balance and refresh silently in background
+      unawaited(_fetchAuthoritativeBalance(updateLoadingFlag: false));
+      return cachedBalance;
+    }
 
-    // Immediately return cached balance if present, or zero initial balance
-    return cachedBalance ?? WalletBalance.zero();
+    // First-time launch with no cached balance: await authoritative fetch so UI shows skeleton
+    // instead of flashing ₹0.00 before the real balance arrives.
+    final fresh = await _fetchAuthoritativeBalance(updateLoadingFlag: false);
+    if (fresh != null) return fresh;
+    throw Exception('Unable to load wallet balance');
   }
 
-  Future<void> _refreshInBackground() async {
+  Future<WalletBalance?> _fetchAuthoritativeBalance({bool updateLoadingFlag = true}) async {
+    if (_inFlightFetch != null) {
+      return _inFlightFetch;
+    }
+
     final userSession = ref.read(sessionProvider).valueOrNull;
     if (userSession?.isPersonal ?? false) {
-      return;
+      return WalletBalance.zero();
     }
+
+    final int seq = ++_requestSeq;
+    if (updateLoadingFlag) {
+      ref.read(walletBalanceRefreshingProvider.notifier).state = true;
+    }
+
+    final completer = Completer<WalletBalance?>();
+    _inFlightFetch = completer.future;
 
     try {
       final repo = ref.read(walletRepositoryProvider);
-      final result = await repo.getBalance().timeout(const Duration(seconds: 10));
+      final result = await repo.getBalance().timeout(const Duration(seconds: 6));
       final freshBalance = result.valueOrNull;
+
       if (freshBalance != null) {
-        LocalCacheService.instance.put(
-          LocalCacheService.instance.walletBox,
-          'cached_balance',
-          freshBalance.toJson(),
-        );
-        state = AsyncData(freshBalance);
+        // Stale-response protection: only apply if this is still the latest request
+        if (seq == _requestSeq) {
+          LocalCacheService.instance.put(
+            LocalCacheService.instance.walletBox,
+            'cached_balance',
+            freshBalance.toJson(),
+          );
+          ref.read(walletBalanceErrorProvider.notifier).state = null;
+          state = AsyncData(freshBalance);
+        }
+        completer.complete(freshBalance);
+        return freshBalance;
+      } else {
+        if (seq == _requestSeq) {
+          ref.read(walletBalanceErrorProvider.notifier).state =
+              'Unable to refresh balance. Please try again.';
+        }
+        completer.complete(null);
+        return null;
       }
     } catch (e) {
-      AppLogger.warning('Wallet balance background refresh error: $e', tag: 'DashboardProviders');
+      AppLogger.warning('Wallet balance refresh error: $e', tag: 'DashboardProviders');
+      if (seq == _requestSeq) {
+        ref.read(walletBalanceErrorProvider.notifier).state =
+            'Unable to refresh balance. Please try again.';
+      }
+      completer.complete(null);
+      return null;
+    } finally {
+      _inFlightFetch = null;
+      if (updateLoadingFlag) {
+        ref.read(walletBalanceRefreshingProvider.notifier).state = false;
+      }
     }
   }
 
-  /// Authoritatively refreshes wallet balance directly from backend database.
-  Future<WalletBalance> syncAuthoritative({bool clearCache = true}) async {
+  /// Authoritatively refreshes wallet balance directly from backend database
+  /// WITHOUT clearing or resetting the currently displayed balance.
+  Future<WalletBalance> syncAuthoritative({bool clearCache = false}) async {
     final userSession = ref.read(sessionProvider).valueOrNull;
     if (userSession?.isPersonal ?? false) {
       state = AsyncData(WalletBalance.zero());
       return WalletBalance.zero();
     }
 
-    if (clearCache) {
-      LocalCacheService.instance.delete(
-        LocalCacheService.instance.walletBox,
-        'cached_balance',
-      );
-    }
-
-    try {
-      final repo = ref.read(walletRepositoryProvider);
-      final result = await repo.getBalance().timeout(const Duration(seconds: 10));
-      final freshBalance = result.valueOrNull;
-      if (freshBalance != null) {
-        LocalCacheService.instance.put(
-          LocalCacheService.instance.walletBox,
-          'cached_balance',
-          freshBalance.toJson(),
-        );
-        state = AsyncData(freshBalance);
-        return freshBalance;
-      }
-    } catch (e) {
-      AppLogger.warning('syncAuthoritative error: $e', tag: 'DashboardProviders');
-    }
-
+    final fresh = await _fetchAuthoritativeBalance(updateLoadingFlag: true);
+    if (fresh != null) return fresh;
     return state.valueOrNull ?? WalletBalance.zero();
   }
 }

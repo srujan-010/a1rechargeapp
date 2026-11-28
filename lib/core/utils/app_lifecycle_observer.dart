@@ -71,9 +71,9 @@ class _AppLifecycleObserverState extends ConsumerState<AppLifecycleObserver> wit
     final secureStorage = ref.read(secureStorageProvider);
     final isSecPinEnabled = await secureStorage.isSecurityPinEnabled();
     final pinState = ref.read(securityPinProvider);
-    final isConfigured = pinState.securityPinConfigured ?? isSecPinEnabled;
+    final isProtectionActive = pinState.securityPinEnabled ?? (pinState.isProtectionActive || isSecPinEnabled);
 
-    if (isConfigured && pinState.isAppUnlocked) {
+    if (isProtectionActive && pinState.isAppUnlocked) {
       AppLogger.info('[SECURITY_PIN] Background lock condition reached', tag: 'SECURITY_PIN');
       ref.read(securityPinProvider.notifier).lockApp();
     }

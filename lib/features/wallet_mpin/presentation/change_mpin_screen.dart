@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:pinput/pinput.dart';
 import '../../../core/theme/app_colors.dart';
 import '../providers/wallet_mpin_provider.dart';
+import '../widgets/mpin_length_selector.dart';
 
 class ChangeMpinScreen extends ConsumerStatefulWidget {
   const ChangeMpinScreen({super.key});
@@ -16,9 +17,17 @@ class _ChangeMpinScreenState extends ConsumerState<ChangeMpinScreen> {
   final _currentPinController = TextEditingController();
   final _newPinController = TextEditingController();
   final _confirmPinController = TextEditingController();
-  
+
+  late int _newMpinLength;
+  String? _currentPinError;
   String? _newPinError;
   String? _confirmPinError;
+
+  @override
+  void initState() {
+    super.initState();
+    _newMpinLength = ref.read(walletMpinProvider).walletMpinLength;
+  }
 
   @override
   void dispose() {
@@ -28,35 +37,40 @@ class _ChangeMpinScreenState extends ConsumerState<ChangeMpinScreen> {
     super.dispose();
   }
 
-  String? _validateMpin(String mpin) {
-    if (mpin.length != 6) return 'Enter exactly 6 digits';
-    if (RegExp(r'^(\d)\1{5}$').hasMatch(mpin)) return 'Avoid repeated digits';
-    bool asc = true, desc = true;
-    for (int i = 1; i < mpin.length; i++) {
-      int curr = int.parse(mpin[i]);
-      int prev = int.parse(mpin[i-1]);
-      if (curr != prev + 1) asc = false;
-      if (curr != prev - 1) desc = false;
-    }
-    if (asc || desc) return 'Avoid sequential digits';
-    return null;
+  void _onNewLengthChanged(int length) {
+    if (_newMpinLength == length) return;
+    setState(() {
+      _newMpinLength = length;
+      _newPinError = null;
+      _confirmPinError = null;
+      _newPinController.clear();
+      _confirmPinController.clear();
+    });
   }
 
   void _submit() async {
+    final currentLength = ref.read(walletMpinProvider).walletMpinLength;
     setState(() {
-      _newPinError = _validateMpin(_newPinController.text);
-      _confirmPinError = _newPinController.text != _confirmPinController.text 
-          ? 'MPINs do not match' 
+      _currentPinError = _currentPinController.text.length != currentLength
+          ? 'Enter your $currentLength-digit current MPIN'
+          : null;
+      _newPinError = validateWalletMpin(_newPinController.text, _newMpinLength);
+      _confirmPinError = _newPinController.text != _confirmPinController.text
+          ? 'MPINs do not match'
           : null;
     });
 
-    if (_currentPinController.text.length != 6) return;
-    if (_newPinError != null || _confirmPinError != null) return;
+    if (_currentPinError != null ||
+        _newPinError != null ||
+        _confirmPinError != null) {
+      return;
+    }
 
     final success = await ref.read(walletMpinProvider.notifier).changeMpin(
-      _currentPinController.text, 
-      _newPinController.text,
-    );
+          _currentPinController.text,
+          _newPinController.text,
+          newMpinLength: _newMpinLength,
+        );
 
     if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -69,6 +83,7 @@ class _ChangeMpinScreenState extends ConsumerState<ChangeMpinScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(walletMpinProvider);
+    final currentLength = state.walletMpinLength;
 
     final defaultPinTheme = PinTheme(
       width: 45,
@@ -91,21 +106,43 @@ class _ChangeMpinScreenState extends ConsumerState<ChangeMpinScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Current MPIN', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              Text(
+                'Current MPIN ($currentLength-Digit)',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
               const SizedBox(height: 12),
               Pinput(
-                length: 6,
+                key: ValueKey('current_mpin_$currentLength'),
+                length: currentLength,
                 controller: _currentPinController,
                 defaultPinTheme: defaultPinTheme,
                 obscureText: true,
                 obscuringCharacter: '●',
+                errorText: _currentPinError,
+                forceErrorState: _currentPinError != null,
+                onChanged: (_) {
+                  if (_currentPinError != null) {
+                    setState(() => _currentPinError = null);
+                  }
+                },
               ),
-              const SizedBox(height: 32),
-              
-              const Text('New MPIN', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 28),
+
+              MpinLengthSelector(
+                title: 'New Wallet MPIN Length',
+                selectedLength: _newMpinLength,
+                onChanged: _onNewLengthChanged,
+              ),
+              const SizedBox(height: 24),
+
+              Text(
+                'New MPIN ($_newMpinLength-Digit)',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
               const SizedBox(height: 12),
               Pinput(
-                length: 6,
+                key: ValueKey('new_mpin_$_newMpinLength'),
+                length: _newMpinLength,
                 controller: _newPinController,
                 defaultPinTheme: defaultPinTheme,
                 obscureText: true,
@@ -116,12 +153,13 @@ class _ChangeMpinScreenState extends ConsumerState<ChangeMpinScreen> {
                   if (_newPinError != null) setState(() => _newPinError = null);
                 },
               ),
-              const SizedBox(height: 32),
-              
+              const SizedBox(height: 28),
+
               const Text('Confirm New MPIN', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 12),
               Pinput(
-                length: 6,
+                key: ValueKey('confirm_mpin_$_newMpinLength'),
+                length: _newMpinLength,
                 controller: _confirmPinController,
                 defaultPinTheme: defaultPinTheme,
                 obscureText: true,

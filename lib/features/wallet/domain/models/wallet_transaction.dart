@@ -22,6 +22,7 @@ class WalletTransaction extends Equatable {
     required this.paymentMethod,
     required this.referenceId,
     this.apiReference,
+    this.displayRefId,
     this.description,
     this.reason,
     this.adminName,
@@ -44,6 +45,7 @@ class WalletTransaction extends Equatable {
   final DateTime completedAt;
   final String paymentMethod;
   final String referenceId;
+  final String? displayRefId;
   final String? apiReference;
   final String? description;
   final String? reason;
@@ -55,6 +57,21 @@ class WalletTransaction extends Equatable {
   final String? type;
 
   String get displayOperatorName => OperatorFormatter.getDisplayOperatorName(operatorName);
+
+  /// Human-readable transaction reference ID (e.g. ACR-20261129-0001),
+  /// falling back to [referenceId] if unavailable.
+  String get displayReferenceId =>
+      (displayRefId != null && displayRefId!.isNotEmpty) ? displayRefId! : referenceId;
+
+  /// Main customer-facing amount in paise.
+  /// For recharges, displays the actual gross recharge amount (e.g. ₹10.00)
+  /// rather than the net wallet debit (e.g. ₹9.96), while netDebitPaise retains the wallet debit.
+  int get displayAmountPaise {
+    if (category == TransactionCategory.recharge && grossAmountPaise != null && grossAmountPaise! > 0) {
+      return grossAmountPaise!;
+    }
+    return amountPaise;
+  }
 
   bool get isCredit {
     final tLower = (type ?? '').toLowerCase();
@@ -119,8 +136,12 @@ class WalletTransaction extends Equatable {
     return WalletTransaction(
       id: _asString(json['id'] ?? json['_id']) ?? '',
       serviceType: rawService,
-      operatorName: isAdminService ? 'Admin' : OperatorFormatter.getDisplayOperatorName(rawOp),
-      transactionTitle: _asString(json['transactionTitle']) ?? (rawService == 'admin_credit' ? 'ADMIN CREDIT' : (rawService == 'admin_debit' ? 'ADMIN DEBIT' : 'Transaction')),
+      operatorName: isAdminService
+          ? (rawService == 'admin_credit' ? 'Wallet Top-up' : 'Wallet Adjustment')
+          : OperatorFormatter.getDisplayOperatorName(rawOp),
+      transactionTitle: isAdminService
+          ? (rawService == 'admin_credit' ? 'Admin Credit' : 'Admin Debit')
+          : (_asString(json['transactionTitle']) ?? 'Transaction'),
       customerIdentifier: _asString(json['customerIdentifier'] ?? json['mobileNumber']) ?? '',
       amountPaise: _asInt(json['amount']) ?? _asInt(json['amountPaise']) ?? 0,
       commissionEarnedPaise: _asInt(json['commission']) ?? _asInt(json['commissionEarnedPaise']) ?? _asInt(json['commissionAmountPaise']) ?? 0,
@@ -129,6 +150,7 @@ class WalletTransaction extends Equatable {
       completedAt: parseTimestamp(json['completedAt'] ?? json['timestamp']),
       paymentMethod: isAdminService ? 'ADMIN' : (_asString(json['paymentMethod']) ?? 'wallet'),
       referenceId: _asString(json['referenceNumber'] ?? json['referenceId'] ?? json['orderId'] ?? json['clientOrderId']) ?? '',
+      displayRefId: _asString(json['displayRefId']),
       apiReference: _asString(json['apiReference'] ?? json['providerTransactionId']),
       description: _asString(json['description']),
       reason: _asString(json['reason'] ?? json['description']),
@@ -158,6 +180,7 @@ class WalletTransaction extends Equatable {
         'paymentMethod': paymentMethod,
         'referenceNumber': referenceId,
         'referenceId': referenceId,
+        'displayRefId': displayRefId,
         'apiReference': apiReference,
         'description': description,
         'reason': reason,

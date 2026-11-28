@@ -53,6 +53,7 @@ const createSecurityPin = async (req, res, next) => {
     const hashedPin = await bcrypt.hash(inputPin, salt);
 
     user.securityPinHash = hashedPin;
+    user.securityPinEnabled = true;
     user.securityPinCreatedAt = new Date();
     user.securityPinUpdatedAt = new Date();
     user.failedSecurityPinAttempts = 0;
@@ -137,6 +138,7 @@ const changeSecurityPin = async (req, res, next) => {
     const hashedPin = await bcrypt.hash(newInput, salt);
 
     user.securityPinHash = hashedPin;
+    user.securityPinEnabled = true;
     user.securityPinUpdatedAt = new Date();
     user.failedSecurityPinAttempts = 0;
     user.securityPinLockUntil = undefined;
@@ -301,6 +303,7 @@ const resetSecurityPin = async (req, res, next) => {
     const hashedPin = await bcrypt.hash(newInput, salt);
 
     user.securityPinHash = hashedPin;
+    user.securityPinEnabled = true;
     user.securityPinUpdatedAt = new Date();
     user.failedSecurityPinAttempts = 0;
     user.securityPinLockUntil = undefined;
@@ -317,17 +320,75 @@ const resetSecurityPin = async (req, res, next) => {
   }
 };
 
+// @desc    Toggle Security PIN protection ON or OFF (requires PIN verification to turn OFF)
+// @route   POST /api/security-pin/toggle
+// @access  Private
+const toggleSecurityPin = async (req, res, next) => {
+  try {
+    const { enabled, securityPin, pin } = req.body;
+    const user = req.user;
+
+    if (typeof enabled !== 'boolean') {
+      res.status(400);
+      throw new Error('enabled boolean flag is required.');
+    }
+
+    if (!user.securityPinHash) {
+      res.status(400);
+      throw new Error('Security PIN is not configured yet. Please set up a PIN first.');
+    }
+
+    if (enabled === false) {
+      const inputPin = securityPin || pin;
+      if (!inputPin) {
+        res.status(400);
+        throw new Error('Please enter your current 6-digit Security PIN to disable protection.');
+      }
+
+      const isMatch = await user.matchSecurityPin(String(inputPin));
+      if (!isMatch) {
+        res.status(400);
+        const attemptsLeft = 5 - (user.failedSecurityPinAttempts || 0);
+        throw new Error(
+          attemptsLeft > 0
+            ? `Incorrect Security PIN. ${attemptsLeft} attempts remaining.`
+            : 'Incorrect Security PIN. App security locked for 15 minutes.'
+        );
+      }
+    }
+
+    // Preserve securityPinHash when disabling so turning ON later reuses the existing PIN
+    user.securityPinEnabled = enabled;
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: enabled
+        ? 'Security PIN protection enabled.'
+        : 'Security PIN protection disabled.',
+      data: {
+        securityPinConfigured: true,
+        securityPinEnabled: user.securityPinEnabled,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Get Security PIN Status
 // @route   GET /api/security-pin/status
 // @access  Private
 const getStatus = async (req, res, next) => {
   try {
     const user = req.user;
+    const configured = !!user.securityPinHash;
 
     res.status(200).json({
       success: true,
       data: {
-        securityPinConfigured: !!user.securityPinHash,
+        securityPinConfigured: configured,
+        securityPinEnabled: configured && user.securityPinEnabled !== false,
         isLocked: user.securityPinLockUntil && user.securityPinLockUntil > Date.now(),
         lockUntil: user.securityPinLockUntil,
         failedAttempts: user.failedSecurityPinAttempts || 0,
@@ -342,6 +403,7 @@ module.exports = {
   createSecurityPin,
   verifySecurityPin,
   changeSecurityPin,
+  toggleSecurityPin,
   sendForgotOtp,
   verifyForgotOtp,
   resetSecurityPin,

@@ -168,7 +168,7 @@ describe('Real-Time Wallet Balance & Transaction History Synchronization Suite',
     expect(creditTxn.amount).toBe(1000); // 1000 paise = ₹10
     expect(creditTxn.type).toBe('credit');
     expect(creditTxn.serviceType).toBe('admin_credit');
-    expect(creditTxn.transactionTitle).toBe('ADMIN CREDIT');
+    expect(creditTxn.transactionTitle).toBe('Admin Credit');
     expect(creditTxn.paymentMethod).toBe('ADMIN');
     expect(creditTxn.reason).toBe('Approved shop support credit');
   });
@@ -252,7 +252,7 @@ describe('Real-Time Wallet Balance & Transaction History Synchronization Suite',
     expect(debitTxn.amount).toBe(500); // 500 paise = ₹5
     expect(debitTxn.type).toBe('debit');
     expect(debitTxn.serviceType).toBe('admin_debit');
-    expect(debitTxn.transactionTitle).toBe('ADMIN DEBIT');
+    expect(debitTxn.transactionTitle).toBe('Admin Debit');
     expect(debitTxn.paymentMethod).toBe('ADMIN');
   });
 

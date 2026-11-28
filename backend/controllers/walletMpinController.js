@@ -7,15 +7,29 @@ const Otp = require('../models/Otp');
 const fast2smsService = require('../services/fast2sms.service');
 const reviewerService = require('../services/reviewer.service');
 
-// Helper to validate 6-digit Wallet MPIN rules
-const validateMpinRules = (mpin) => {
-  if (!mpin || mpin.length !== 6 || !/^\d+$/.test(mpin)) {
-    return 'Wallet MPIN must be exactly 6 digits.';
+const BiometricAuthNonce = require('../models/BiometricAuthNonce');
+
+// Helper to validate 4-digit or 6-digit Wallet MPIN rules (preserves leading zeros as strings)
+const validateMpinRules = (mpin, expectedLength = null) => {
+  if (typeof mpin !== 'string' || !/^\d+$/.test(mpin)) {
+    return 'Wallet MPIN must contain digits only.';
   }
-  if (/^(\d)\1{5}$/.test(mpin)) {
-    return 'Wallet MPIN cannot contain all repeated digits (e.g., 111111).';
+  if (expectedLength !== null) {
+    if (![4, 6].includes(expectedLength)) {
+      return 'Wallet MPIN length must be 4 or 6 digits.';
+    }
+    if (mpin.length !== expectedLength) {
+      return `Wallet MPIN must be exactly ${expectedLength} digits.`;
+    }
+  } else if (mpin.length !== 4 && mpin.length !== 6) {
+    return 'Wallet MPIN must be 4 or 6 digits.';
   }
-  // Check sequential (e.g., 123456, 654321)
+
+  const repeatRegex = new RegExp(`^(\\d)\\1{${mpin.length - 1}}$`);
+  if (repeatRegex.test(mpin)) {
+    return `Wallet MPIN cannot contain all repeated digits (e.g., ${'1'.repeat(mpin.length)}).`;
+  }
+  // Check sequential (e.g., 1234, 4321, 123456, 654321)
   const isSequential = (str) => {
     let asc = true, desc = true;
     for (let i = 1; i < str.length; i++) {
@@ -25,7 +39,7 @@ const validateMpinRules = (mpin) => {
     return asc || desc;
   };
   if (isSequential(mpin)) {
-    return 'Wallet MPIN cannot be sequential (e.g., 123456 or 654321).';
+    return 'Wallet MPIN cannot be sequential (e.g., 1234 or 123456).';
   }
   return null;
 };
@@ -35,8 +49,9 @@ const validateMpinRules = (mpin) => {
 // @access  Private
 const createMpin = async (req, res, next) => {
   try {
-    const { mpin, walletMpin } = req.body;
-    const inputMpin = walletMpin || mpin;
+    const { mpin, walletMpin, mpinLength } = req.body;
+    const rawInput = walletMpin !== undefined ? walletMpin : mpin;
+    const inputMpin = rawInput !== undefined && rawInput !== null ? String(rawInput) : '';
     const user = req.user;
 
     if (user.walletMpinHash || user.mpinHash) {
@@ -44,7 +59,8 @@ const createMpin = async (req, res, next) => {
       throw new Error('Wallet MPIN is already configured. Use change Wallet MPIN flow.');
     }
 
-    const validationError = validateMpinRules(inputMpin);
+    const expectedLen = mpinLength != null ? Number(mpinLength) : null;
+    const validationError = validateMpinRules(inputMpin, expectedLen);
     if (validationError) {
       res.status(400);
       throw new Error(validationError);
@@ -54,6 +70,7 @@ const createMpin = async (req, res, next) => {
     const hashedMpin = await bcrypt.hash(inputMpin, salt);
 
     user.walletMpinHash = hashedMpin;
+    user.walletMpinLength = inputMpin.length;
     user.walletMpinCreatedAt = new Date();
     user.walletMpinUpdatedAt = new Date();
     user.failedWalletMpinAttempts = 0;
@@ -65,7 +82,10 @@ const createMpin = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: 'Wallet MPIN created successfully.',
-      data: { walletMpinConfigured: true },
+      data: {
+        walletMpinConfigured: true,
+        walletMpinLength: user.walletMpinLength,
+      },
     });
   } catch (error) {
     next(error);
@@ -112,9 +132,11 @@ const verifyMpin = async (req, res, next) => {
 // @access  Private
 const changeMpin = async (req, res, next) => {
   try {
-    const { currentMpin, newMpin, currentWalletMpin, newWalletMpin } = req.body;
-    const currentInput = currentWalletMpin || currentMpin;
-    const newInput = newWalletMpin || newMpin;
+    const { currentMpin, newMpin, currentWalletMpin, newWalletMpin, newMpinLength } = req.body;
+    const rawCurr = currentWalletMpin !== undefined ? currentWalletMpin : currentMpin;
+    const rawNew = newWalletMpin !== undefined ? newWalletMpin : newMpin;
+    const currentInput = rawCurr !== undefined && rawCurr !== null ? String(rawCurr) : '';
+    const newInput = rawNew !== undefined && rawNew !== null ? String(rawNew) : '';
     const user = req.user;
 
     if (!currentInput || !newInput) {
@@ -122,7 +144,8 @@ const changeMpin = async (req, res, next) => {
       throw new Error('Both current and new Wallet MPINs are required.');
     }
 
-    const validationError = validateMpinRules(newInput);
+    const expectedLen = newMpinLength != null ? Number(newMpinLength) : null;
+    const validationError = validateMpinRules(newInput, expectedLen);
     if (validationError) {
       res.status(400);
       throw new Error(validationError);
@@ -138,6 +161,7 @@ const changeMpin = async (req, res, next) => {
     const hashedMpin = await bcrypt.hash(newInput, salt);
 
     user.walletMpinHash = hashedMpin;
+    user.walletMpinLength = newInput.length;
     user.walletMpinUpdatedAt = new Date();
     user.failedWalletMpinAttempts = 0;
     user.walletMpinLockUntil = undefined;
@@ -148,6 +172,9 @@ const changeMpin = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: 'Wallet MPIN changed successfully.',
+      data: {
+        walletMpinLength: user.walletMpinLength,
+      },
     });
   } catch (error) {
     next(error);
@@ -273,8 +300,9 @@ const verifyForgotOtp = async (req, res, next) => {
 // @access  Private
 const resetMpin = async (req, res, next) => {
   try {
-    const { resetToken, newMpin, newWalletMpin } = req.body;
-    const newInput = newWalletMpin || newMpin;
+    const { resetToken, newMpin, newWalletMpin, newMpinLength } = req.body;
+    const rawNew = newWalletMpin !== undefined ? newWalletMpin : newMpin;
+    const newInput = rawNew !== undefined && rawNew !== null ? String(rawNew) : '';
     const user = req.user;
 
     if (!resetToken || !newInput) {
@@ -292,7 +320,8 @@ const resetMpin = async (req, res, next) => {
       throw new Error('Invalid or expired reset token. Please verify OTP again.');
     }
 
-    const validationError = validateMpinRules(newInput);
+    const expectedLen = newMpinLength != null ? Number(newMpinLength) : null;
+    const validationError = validateMpinRules(newInput, expectedLen);
     if (validationError) {
       res.status(400);
       throw new Error(validationError);
@@ -302,6 +331,7 @@ const resetMpin = async (req, res, next) => {
     const hashedMpin = await bcrypt.hash(newInput, salt);
 
     user.walletMpinHash = hashedMpin;
+    user.walletMpinLength = newInput.length;
     user.walletMpinUpdatedAt = new Date();
     user.failedWalletMpinAttempts = 0;
     user.walletMpinLockUntil = undefined;
@@ -312,13 +342,16 @@ const resetMpin = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: 'Wallet MPIN reset successfully.',
+      data: {
+        walletMpinLength: user.walletMpinLength,
+      },
     });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Get Wallet MPIN Status
+// @desc    Get Wallet MPIN & Biometric Payment Status
 // @route   GET /api/wallet-mpin/status
 // @access  Private
 const getStatus = async (req, res, next) => {
@@ -332,6 +365,8 @@ const getStatus = async (req, res, next) => {
       success: true,
       data: {
         walletMpinConfigured: isConfigured,
+        walletMpinLength: user.walletMpinLength || 6,
+        biometricPaymentEnabled: !!user.biometricPaymentEnabled,
         isLocked,
         lockUntil: activeLock,
         failedAttempts: user.failedWalletMpinAttempts || user.failedMpinAttempts || 0,
@@ -339,6 +374,141 @@ const getStatus = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+};
+
+// @desc    Enable Biometric Payment Authentication (bound to device secret in Keystore/Keychain)
+// @route   POST /api/wallet-mpin/biometric/enable
+// @access  Private
+const enableBiometricPayment = async (req, res, next) => {
+  try {
+    const { deviceId, deviceSecret } = req.body;
+    const user = req.user;
+
+    if (!user.walletMpinHash && !user.mpinHash) {
+      res.status(400);
+      throw new Error('Please configure a Wallet MPIN before enabling biometric payment authentication.');
+    }
+
+    if (!deviceId || !deviceSecret || String(deviceSecret).length < 16) {
+      res.status(400);
+      throw new Error('Valid device cryptographic credentials are required.');
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    user.biometricSecretHash = await bcrypt.hash(String(deviceSecret), salt);
+    user.biometricDeviceId = String(deviceId);
+    user.biometricPaymentEnabled = true;
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Biometric payment authentication enabled.',
+      data: {
+        biometricPaymentEnabled: true,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Disable Biometric Payment Authentication
+// @route   POST /api/wallet-mpin/biometric/disable
+// @access  Private
+const disableBiometricPayment = async (req, res, next) => {
+  try {
+    const user = req.user;
+    user.biometricPaymentEnabled = false;
+    user.biometricDeviceId = null;
+    user.biometricSecretHash = null;
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Biometric payment authentication disabled.',
+      data: {
+        biometricPaymentEnabled: false,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Verify device-bound biometric secret & issue single-use short-lived paymentAuthToken
+// @route   POST /api/wallet-mpin/biometric/authorize
+// @access  Private
+const authorizeBiometricPayment = async (req, res, next) => {
+  try {
+    const { deviceId, deviceSecret } = req.body;
+    const user = req.user;
+
+    if (!user.biometricPaymentEnabled || !user.biometricSecretHash || !user.biometricDeviceId) {
+      res.status(400);
+      throw new Error('Biometric payment authentication is not enabled for this account.');
+    }
+
+    if (!deviceId || !deviceSecret || String(deviceId) !== String(user.biometricDeviceId)) {
+      res.status(401);
+      throw new Error('Biometric device binding mismatch. Please use Wallet MPIN.');
+    }
+
+    const isSecretValid = await bcrypt.compare(String(deviceSecret), user.biometricSecretHash);
+    if (!isSecretValid) {
+      res.status(401);
+      throw new Error('Biometric credential verification failed. Please use Wallet MPIN.');
+    }
+
+    const jti = crypto.randomUUID();
+    const paymentAuthToken = jwt.sign(
+      {
+        id: user._id.toString(),
+        purpose: 'wallet_biometric_auth',
+        jti,
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: '2m' }
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Biometric payment authorized.',
+      data: {
+        paymentAuthToken,
+        expiresInSeconds: 120,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Server-side verifier & single-use replay guard for biometric payment tokens.
+ */
+const verifyBiometricPaymentToken = async ({ token, userId }) => {
+  if (!token || !userId) return false;
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (decoded.purpose !== 'wallet_biometric_auth' || decoded.id !== String(userId) || !decoded.jti) {
+      return false;
+    }
+
+    // Consume nonce atomically (unique index prevents replay attacks)
+    try {
+      await BiometricAuthNonce.create({
+        jti: decoded.jti,
+        userId,
+      });
+    } catch (dupErr) {
+      // E11000 duplicate key -> replay attempt!
+      return false;
+    }
+
+    return true;
+  } catch (_) {
+    return false;
   }
 };
 
@@ -350,4 +520,8 @@ module.exports = {
   verifyForgotOtp,
   resetMpin,
   getStatus,
+  enableBiometricPayment,
+  disableBiometricPayment,
+  authorizeBiometricPayment,
+  verifyBiometricPaymentToken,
 };

@@ -7,6 +7,10 @@ const rechargeTransactionSchema = new mongoose.Schema(
       required: true,
       unique: true,
     },
+    displayRefId: {
+      type: String,
+      index: { unique: true, sparse: true },
+    },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

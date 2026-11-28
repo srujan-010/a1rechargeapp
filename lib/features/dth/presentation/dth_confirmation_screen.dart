@@ -17,6 +17,7 @@ import '../../commission/presentation/commission_providers.dart';
 import '../../dashboard/presentation/dashboard_providers.dart';
 import '../../payment/providers/payment_session_provider.dart';
 import '../../recharge/presentation/recharge_providers.dart';
+import '../../wallet_mpin/providers/wallet_mpin_provider.dart';
 import 'providers/dth_providers.dart';
 
 enum PaymentMethod { wallet, upi }
@@ -41,6 +42,26 @@ class _DthConfirmationScreenState extends ConsumerState<DthConfirmationScreen> {
   }
 
   Future<void> _processDthRecharge(String pin) async {
+    await _submitDthWalletPayment(mpin: pin);
+  }
+
+  Future<void> _authorizeDthWithBiometric() async {
+    setState(() => _errorText = null);
+    final token = await ref.read(walletMpinProvider.notifier).authorizeWithBiometric(
+          reason: 'Authenticate to authorize DTH wallet recharge',
+        );
+    if (!mounted) return;
+    if (token != null) {
+      await _submitDthWalletPayment(biometricAuthToken: token);
+    } else {
+      final err = ref.read(walletMpinProvider).error;
+      if (err != null && err.isNotEmpty) {
+        setState(() => _errorText = err);
+      }
+    }
+  }
+
+  Future<void> _submitDthWalletPayment({String? mpin, String? biometricAuthToken}) async {
     setState(() {
       _errorText = null;
       _isLoading = true;
@@ -48,7 +69,11 @@ class _DthConfirmationScreenState extends ConsumerState<DthConfirmationScreen> {
 
     try {
       final state = ref.read(dthFlowProvider);
-      final receipt = await ref.read(dthFlowProvider.notifier).processDthRecharge(mpin: pin, paymentMode: 'wallet');
+      final receipt = await ref.read(dthFlowProvider.notifier).processDthRecharge(
+            mpin: mpin,
+            biometricAuthToken: biometricAuthToken,
+            paymentMode: 'wallet',
+          );
 
       print('[DTH_STATUS_FLOW] orderId=${receipt.transactionId}');
       print('[DTH_STATUS_FLOW] paymentMethod=WALLET');
@@ -585,31 +610,57 @@ class _DthConfirmationScreenState extends ConsumerState<DthConfirmationScreen> {
                   ),
                 ),
               ] else if (activeMethod == PaymentMethod.wallet) ...[
-                Center(
-                  child: Column(
-                    children: [
-                      Text(
-                        'Pay ${CurrencyFormatter.fromPaise(walletDeductionPaise)} via Wallet',
-                        style: AppTextTheme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: AppColors.primaryBlue),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Enter 6-digit MPIN to authorize payment',
-                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                      ),
-                    ],
-                  ),
+                Builder(
+                  builder: (context) {
+                    final mpinState = ref.watch(walletMpinProvider);
+                    final mpinLength = mpinState.walletMpinLength;
+                    return Column(
+                      children: [
+                        Center(
+                          child: Column(
+                            children: [
+                              Text(
+                                'Pay ${CurrencyFormatter.fromPaise(walletDeductionPaise)} via Wallet',
+                                style: AppTextTheme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: AppColors.primaryBlue),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Enter $mpinLength-digit MPIN to authorize payment',
+                                style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        if (_isLoading || mpinState.isBiometricProcessing)
+                          const Center(child: CircularProgressIndicator())
+                        else ...[
+                          PinEntryWidget(
+                            key: ValueKey('dth_mpin_$mpinLength'),
+                            length: mpinLength,
+                            controller: _pinController,
+                            errorText: _errorText,
+                            onCompleted: _processDthRecharge,
+                          ),
+                          if (mpinState.biometricPaymentEnabled) ...[
+                            const SizedBox(height: AppSpacing.md),
+                            OutlinedButton.icon(
+                              onPressed: _authorizeDthWithBiometric,
+                              icon: const Icon(Icons.fingerprint_rounded, color: AppColors.primaryBlue),
+                              label: const Text('Pay with Biometric (Fingerprint / Face)'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.primaryBlue,
+                                side: const BorderSide(color: AppColors.primaryBlue),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ],
+                    );
+                  },
                 ),
-                const SizedBox(height: AppSpacing.lg),
-                
-                if (_isLoading)
-                  const Center(child: CircularProgressIndicator())
-                else
-                  PinEntryWidget(
-                    controller: _pinController,
-                    errorText: _errorText,
-                    onCompleted: _processDthRecharge,
-                  ),
               ] else if (activeMethod == PaymentMethod.upi) ...[
                 const SizedBox(height: AppSpacing.md),
                 if (_isLoading)

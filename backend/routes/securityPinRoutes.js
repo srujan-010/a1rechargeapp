@@ -4,6 +4,7 @@ const {
   createSecurityPin,
   verifySecurityPin,
   changeSecurityPin,
+  toggleSecurityPin,
   sendForgotOtp,
   verifyForgotOtp,
   resetSecurityPin,
@@ -15,6 +16,7 @@ router.post('/create', protect, createSecurityPin);
 router.post('/setup', protect, createSecurityPin);
 router.post('/verify', protect, verifySecurityPin);
 router.post('/change', protect, changeSecurityPin);
+router.post('/toggle', protect, toggleSecurityPin);
 router.post('/forgot/send-otp', protect, sendForgotOtp);
 router.post('/forgot/verify-otp', protect, verifyForgotOtp);
 router.post('/reset', protect, resetSecurityPin);

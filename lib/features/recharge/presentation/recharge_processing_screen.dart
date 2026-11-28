@@ -100,6 +100,7 @@ class _RechargeProcessingScreenState extends ConsumerState<RechargeProcessingScr
 
   Future<void> _initiateRecharge() async {
     final mpin = widget.data['mpin'] as String?;
+    final biometricAuthToken = widget.data['biometricAuthToken'] as String?;
     final paymentMode = (widget.data['paymentMode'] as String?) ?? 'wallet';
     final existingReceipt = widget.data['receipt'] as RechargeReceipt?;
     final existingOrderId = widget.data['orderId'] as String?;
@@ -134,6 +135,7 @@ class _RechargeProcessingScreenState extends ConsumerState<RechargeProcessingScr
         AppLogger.info('[Processing Screen] Initiating new Wallet recharge request...', tag: 'RechargeProcessing');
         receipt = await ref.read(rechargeFlowProvider.notifier).processRecharge(
               mpin: mpin,
+              biometricAuthToken: biometricAuthToken,
               paymentMode: paymentMode,
             );
       }

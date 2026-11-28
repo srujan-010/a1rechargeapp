@@ -122,7 +122,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       final sessionUser = ref.read(sessionProvider).valueOrNull;
 
       final secPinState = ref.read(securityPinProvider);
-      final isSecPinConfigured = secPinState.securityPinConfigured ?? (sessionUser?.hasSecurityPin ?? false);
+      final bool isSecPinConfigured = secPinState.securityPinConfigured ?? (sessionUser?.hasSecurityPin ?? false);
+      final bool isSecPinEnabled = secPinState.securityPinEnabled ?? (sessionUser?.securityPinEnabled ?? isSecPinConfigured);
+      final bool isProtectionActive = isSecPinConfigured && isSecPinEnabled;
       final isUnlocked = secPinState.isAppUnlocked;
 
       final isAuthenticated = (authState is AuthStateAuthenticated) || (hasJwt && sessionUser != null);
@@ -133,7 +135,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       final paymentSession = ref.read(paymentSessionProvider);
 
-      AppLogger.info('Router Redirect Check: CurrentRoute=${state.matchedLocation}, AuthState=${authState.runtimeType}, hasJwt=$hasJwt, isAuthenticated=$isAuthenticated, isSecPinConfigured=$isSecPinConfigured, isUnlocked=$isUnlocked, isPaymentInProgress=${paymentSession.isPaymentInProgress}', tag: 'Router');
+      AppLogger.info('Router Redirect Check: CurrentRoute=${state.matchedLocation}, AuthState=${authState.runtimeType}, hasJwt=$hasJwt, isAuthenticated=$isAuthenticated, isProtectionActive=$isProtectionActive, isUnlocked=$isUnlocked, isPaymentInProgress=${paymentSession.isPaymentInProgress}', tag: 'Router');
 
       // Allow splash to always render
       if (isSplash) return null;
@@ -152,8 +154,8 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       // 2. Authenticated
       if (isAuthenticated) {
-        // Security PIN configured & app locked -> Gate access to App Lock screen
-        if (isSecPinConfigured && !isUnlocked) {
+        // Security PIN protection enabled & app locked -> Gate access to App Lock screen
+        if (isProtectionActive && !isUnlocked) {
           if (isAppLockRoute || isForgotResetPinRoute) return null;
 
           AppLogger.info('Router Decision: Security PIN required. Redirecting to ${RouteNames.appLock}', tag: 'Router');

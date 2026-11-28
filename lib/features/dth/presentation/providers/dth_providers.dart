@@ -248,7 +248,11 @@ class DthFlowNotifier extends StateNotifier<DthFlowState> {
     state = const DthFlowState();
   }
 
-  Future<RechargeReceipt> processDthRecharge({String? mpin, String? paymentMode}) async {
+  Future<RechargeReceipt> processDthRecharge({
+    String? mpin,
+    String? biometricAuthToken,
+    String? paymentMode,
+  }) async {
     if (state.selectedOperator == null || state.subscriberId == null || state.customAmountPaise == null) {
       throw Exception('Incomplete DTH recharge details');
     }
@@ -270,6 +274,7 @@ class DthFlowNotifier extends StateNotifier<DthFlowState> {
       amountPaise: state.customAmountPaise!,
       packId: null,
       mpin: mpin,
+      biometricAuthToken: biometricAuthToken,
       paymentMode: paymentMode ?? 'wallet',
     );
 

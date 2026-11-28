@@ -129,3 +129,228 @@ describe('Security PIN vs Wallet MPIN Architecture Tests', () => {
     expect(await testUser.matchSecurityPin('333333')).toBe(true);
   });
 });
+
+describe('Customizable 4/6-Digit Wallet MPIN & Biometric Payment Auth Tests', () => {
+  const walletMpinController = require('../controllers/walletMpinController');
+  const BiometricAuthNonce = require('../models/BiometricAuthNonce');
+  const jwt = require('jsonwebtoken');
+
+  function makeRes() {
+    const res = {
+      statusCode: 200,
+      body: null,
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(payload) {
+        this.body = payload;
+        return this;
+      },
+    };
+    return res;
+  }
+
+  function makeNext(res) {
+    return (err) => {
+      if (err) {
+        if (res.statusCode === 200) res.statusCode = 500;
+        res.body = { success: false, message: err.message };
+      }
+    };
+  }
+
+  let currentUser;
+  let storedNonces;
+
+  beforeEach(() => {
+    process.env.JWT_SECRET = process.env.JWT_SECRET || 'test_jwt_secret_for_mpin';
+    storedNonces = new Set();
+
+    currentUser = new User({
+      retailerId: 'RET_BIO_01',
+      name: 'Biometric Tester',
+      phone: '9998887776',
+      role: 'retailer',
+    });
+    currentUser.save = jest.fn().mockResolvedValue(currentUser);
+
+    jest.spyOn(BiometricAuthNonce, 'create').mockImplementation(async ({ jti }) => {
+      if (storedNonces.has(jti)) {
+        const dupErr = new Error('E11000 duplicate key error');
+        dupErr.code = 11000;
+        throw dupErr;
+      }
+      storedNonces.add(jti);
+      return { jti };
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('Backward compatibility: existing 6-digit user defaults to walletMpinLength 6', async () => {
+    const salt = await bcrypt.genSalt(10);
+    currentUser.walletMpinHash = await bcrypt.hash('654321', salt);
+
+    const res = makeRes();
+    await walletMpinController.getStatus({ user: currentUser }, res, makeNext(res));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.walletMpinConfigured).toBe(true);
+    expect(res.body.data.walletMpinLength).toBe(6);
+    expect(res.body.data.biometricPaymentEnabled).toBe(false);
+  });
+
+  test('Setup 4-digit MPIN with leading zero ("0129") and reject 5-digit MPIN', async () => {
+    const badRes = makeRes();
+    await walletMpinController.createMpin(
+      { user: currentUser, body: { mpin: '12345', mpinLength: 5 } },
+      badRes,
+      makeNext(badRes),
+    );
+    expect(badRes.statusCode).toBe(400);
+
+    const okRes = makeRes();
+    await walletMpinController.createMpin(
+      { user: currentUser, body: { mpin: '0129', mpinLength: 4 } },
+      okRes,
+      makeNext(okRes),
+    );
+    expect(okRes.statusCode).toBe(200);
+    expect(currentUser.walletMpinLength).toBe(4);
+    expect(await currentUser.matchWalletMpin('0129')).toBe(true);
+    expect(await currentUser.matchWalletMpin('129')).toBe(false);
+  });
+
+  test('Change MPIN from 4 digits ("0129") to 6 digits ("007419") and back to 4 digits ("0492")', async () => {
+    const salt = await bcrypt.genSalt(10);
+    currentUser.walletMpinHash = await bcrypt.hash('0129', salt);
+    currentUser.walletMpinLength = 4;
+
+    const toSixRes = makeRes();
+    await walletMpinController.changeMpin(
+      {
+        user: currentUser,
+        body: { currentMpin: '0129', newMpin: '007419', newMpinLength: 6 },
+      },
+      toSixRes,
+      makeNext(toSixRes),
+    );
+    expect(toSixRes.statusCode).toBe(200);
+    expect(currentUser.walletMpinLength).toBe(6);
+    expect(await currentUser.matchWalletMpin('007419')).toBe(true);
+
+    const toFourRes = makeRes();
+    await walletMpinController.changeMpin(
+      {
+        user: currentUser,
+        body: { currentMpin: '007419', newMpin: '0492', newMpinLength: 4 },
+      },
+      toFourRes,
+      makeNext(toFourRes),
+    );
+    expect(toFourRes.statusCode).toBe(200);
+    expect(currentUser.walletMpinLength).toBe(4);
+    expect(await currentUser.matchWalletMpin('0492')).toBe(true);
+  });
+
+  test('OTP Reset MPIN supports switching length to 4-digit MPIN', async () => {
+    const resetToken = jwt.sign(
+      { id: currentUser._id.toString(), purpose: 'mpin_reset' },
+      process.env.JWT_SECRET,
+      { expiresIn: '10m' },
+    );
+    const res = makeRes();
+    await walletMpinController.resetMpin(
+      {
+        user: currentUser,
+        body: { resetToken, newMpin: '0831', newMpinLength: 4 },
+      },
+      res,
+      makeNext(res),
+    );
+    expect(res.statusCode).toBe(200);
+    expect(currentUser.walletMpinLength).toBe(4);
+    expect(await currentUser.matchWalletMpin('0831')).toBe(true);
+  });
+
+  test('Biometric payment enable, single-use token authorize, replay rejection, and disable', async () => {
+    const salt = await bcrypt.genSalt(10);
+    currentUser.walletMpinHash = await bcrypt.hash('0831', salt);
+    currentUser.walletMpinLength = 4;
+
+    const enableRes = makeRes();
+    await walletMpinController.enableBiometricPayment(
+      {
+        user: currentUser,
+        body: {
+          mpin: '0831',
+          deviceId: 'dev_test_device_1234',
+          deviceSecret: 'secret_value_at_least_16_chars',
+        },
+      },
+      enableRes,
+      makeNext(enableRes),
+    );
+    expect(enableRes.statusCode).toBe(200);
+    expect(currentUser.biometricPaymentEnabled).toBe(true);
+
+    // Wrong secret rejected
+    const badAuthRes = makeRes();
+    await walletMpinController.authorizeBiometricPayment(
+      {
+        user: currentUser,
+        body: {
+          deviceId: 'dev_test_device_1234',
+          deviceSecret: 'wrong_secret_value_1234',
+        },
+      },
+      badAuthRes,
+      makeNext(badAuthRes),
+    );
+    expect(badAuthRes.statusCode).toBe(401);
+
+    // Valid biometric authorize returns short-lived token
+    const authRes = makeRes();
+    await walletMpinController.authorizeBiometricPayment(
+      {
+        user: currentUser,
+        body: {
+          deviceId: 'dev_test_device_1234',
+          deviceSecret: 'secret_value_at_least_16_chars',
+        },
+      },
+      authRes,
+      makeNext(authRes),
+    );
+    expect(authRes.statusCode).toBe(200);
+    const paymentAuthToken = authRes.body.data.paymentAuthToken;
+    expect(typeof paymentAuthToken).toBe('string');
+
+    // First verification succeeds
+    const firstCheck = await walletMpinController.verifyBiometricPaymentToken({
+      token: paymentAuthToken,
+      userId: currentUser._id,
+    });
+    expect(firstCheck).toBe(true);
+
+    // Replay of same token fails
+    const replayCheck = await walletMpinController.verifyBiometricPaymentToken({
+      token: paymentAuthToken,
+      userId: currentUser._id,
+    });
+    expect(replayCheck).toBe(false);
+
+    // Disable biometric payment
+    const disableRes = makeRes();
+    await walletMpinController.disableBiometricPayment(
+      { user: currentUser, body: {} },
+      disableRes,
+      makeNext(disableRes),
+    );
+    expect(disableRes.statusCode).toBe(200);
+    expect(currentUser.biometricPaymentEnabled).toBe(false);
+  });
+});

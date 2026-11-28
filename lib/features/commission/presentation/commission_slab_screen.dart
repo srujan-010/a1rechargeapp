@@ -151,12 +151,22 @@ class _CommissionSlabScreenState extends ConsumerState<CommissionSlabScreen> {
                     );
                   }
 
-                  // Grouping
-                  final mobileSlabs = slabs.where((s) => s.serviceType == 'mobile').toList();
+                  // Grouping (separate FASTag bank operators even if legacy DB rows had serviceType='mobile')
+                  bool isFastagSlab(dynamic s) {
+                    final svc = (s.serviceType as String).toLowerCase();
+                    final name = (s.operatorName as String).toLowerCase();
+                    return svc == 'fastag' ||
+                        name.contains('fastag') ||
+                        name.contains('payments bank');
+                  }
+
+                  final fastagSlabs = slabs.where(isFastagSlab).toList();
+                  final mobileSlabs = slabs
+                      .where((s) => (s.serviceType == 'mobile' || s.serviceType == 'mobile_recharge') && !isFastagSlab(s))
+                      .toList();
                   final dthSlabs = slabs.where((s) => s.serviceType == 'dth').toList();
                   final bbpsSlabs = slabs.where((s) => s.serviceType == 'bbps' || s.serviceType == 'electricity').toList();
                   final gasSlabs = slabs.where((s) => s.serviceType == 'gas').toList();
-                  final fastagSlabs = slabs.where((s) => s.serviceType == 'fastag').toList();
 
                   return ListView(
                     padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.md),

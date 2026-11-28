@@ -9,6 +9,7 @@ import '../../../core/utils/app_navigation.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_button.dart';
 import '../providers/wallet_mpin_provider.dart';
+import 'verify_mpin_dialog.dart';
 
 class WalletMpinScreen extends ConsumerWidget {
   const WalletMpinScreen({super.key});
@@ -65,28 +66,55 @@ class WalletMpinScreen extends ConsumerWidget {
                     const SizedBox(height: AppSpacing.xs),
                     Text(
                       isConfigured
-                          ? 'Your 6-digit Wallet MPIN is active and authorizing your wallet transactions & debits.'
-                          : 'Set up a 6-digit Wallet MPIN to securely authorize wallet payments.',
+                          ? 'Your ${mpinState.walletMpinLength}-digit Wallet MPIN is active and authorizing your wallet transactions & debits.'
+                          : 'Set up a 4-digit or 6-digit Wallet MPIN to securely authorize wallet payments.',
                       textAlign: TextAlign.center,
                       style: AppTextTheme.textTheme.bodyMedium?.copyWith(
                         color: AppColors.textSecondary,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: isConfigured ? const Color(0xFF16A34A).withValues(alpha: 0.1) : const Color(0xFFD97706).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        isConfigured ? '✓ Wallet MPIN Configured' : 'Setup Required',
-                        style: TextStyle(
-                          color: isConfigured ? const Color(0xFF16A34A) : const Color(0xFFD97706),
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: isConfigured
+                                ? const Color(0xFF16A34A).withValues(alpha: 0.1)
+                                : const Color(0xFFD97706).withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            isConfigured ? '✓ Wallet MPIN Configured' : 'Setup Required',
+                            style: TextStyle(
+                              color: isConfigured
+                                  ? const Color(0xFF16A34A)
+                                  : const Color(0xFFD97706),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
                         ),
-                      ),
+                        if (isConfigured)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryBlue.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              'MPIN Length: ${mpinState.walletMpinLength} Digits',
+                              style: const TextStyle(
+                                color: AppColors.primaryBlue,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
@@ -103,7 +131,7 @@ class WalletMpinScreen extends ConsumerWidget {
                       ListTile(
                         leading: const Icon(Icons.lock_reset, color: AppColors.primaryBlue),
                         title: const Text('Change Wallet MPIN', style: TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: const Text('Update your 6-digit payment MPIN'),
+                        subtitle: Text('Update your ${mpinState.walletMpinLength}-digit payment MPIN (or switch 4/6 digits)'),
                         trailing: const Icon(Icons.chevron_right, size: 20),
                         onTap: () => context.push(RouteNames.changeMpin),
                       ),
@@ -115,6 +143,128 @@ class WalletMpinScreen extends ConsumerWidget {
                         trailing: const Icon(Icons.chevron_right, size: 20),
                         onTap: () => context.push(RouteNames.forgotMpin),
                       ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AppCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: mpinState.biometricPaymentEnabled
+                              ? const Color(0xFF16A34A).withValues(alpha: 0.1)
+                              : const Color(0xFFF1F5F9),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.fingerprint_rounded,
+                          color: mpinState.biometricPaymentEnabled
+                              ? const Color(0xFF16A34A)
+                              : const Color(0xFF64748B),
+                          size: 26,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    'Biometric Payment Auth',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: mpinState.biometricPaymentEnabled
+                                        ? const Color(0xFF16A34A).withValues(alpha: 0.12)
+                                        : const Color(0xFFE2E8F0),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    mpinState.biometricPaymentEnabled ? 'Enabled' : 'Disabled',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: mpinState.biometricPaymentEnabled
+                                          ? const Color(0xFF16A34A)
+                                          : const Color(0xFF475569),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Use fingerprint or face to authorize wallet payments. Wallet MPIN fallback is always available.',
+                              style: AppTextTheme.textTheme.bodySmall?.copyWith(
+                                color: AppColors.textSecondary,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      mpinState.isBiometricProcessing
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2.2),
+                            )
+                          : Switch.adaptive(
+                              value: mpinState.biometricPaymentEnabled,
+                              activeThumbColor: const Color(0xFF16A34A),
+                              onChanged: (value) async {
+                                final notifier = ref.read(walletMpinProvider.notifier);
+                                if (value) {
+                                  final mpin = await VerifyMpinDialog.show(
+                                    context,
+                                    amount: '',
+                                    title: 'Verify Wallet MPIN',
+                                    subtitle:
+                                        'Enter your ${mpinState.walletMpinLength}-digit MPIN to enable biometric payment',
+                                    verifyWithServer: false,
+                                  );
+                                  if (mpin == null || !context.mounted) return;
+                                  final ok = await notifier.enableBiometricPayment(mpin);
+                                  if (!context.mounted) return;
+                                  final latest = ref.read(walletMpinProvider);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        ok
+                                            ? 'Biometric payment authentication enabled'
+                                            : (latest.error ?? 'Failed to enable biometric payment'),
+                                      ),
+                                    ),
+                                  );
+                                } else {
+                                  final ok = await notifier.disableBiometricPayment();
+                                  if (!context.mounted) return;
+                                  final latest = ref.read(walletMpinProvider);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        ok
+                                            ? 'Biometric payment authentication disabled'
+                                            : (latest.error ?? 'Failed to disable biometric payment'),
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
                     ],
                   ),
                 ),

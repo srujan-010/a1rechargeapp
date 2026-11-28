@@ -11,6 +11,7 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/empty_state_widget.dart';
 import '../../../core/widgets/loading_skeleton.dart';
+import '../../../core/widgets/transaction_logo_badge.dart';
 import '../../../core/providers/core_providers.dart';
 import '../../dashboard/presentation/dashboard_providers.dart';
 import '../../history/presentation/history_providers.dart';
@@ -729,22 +730,22 @@ class _WalletTransactionTile extends StatelessWidget {
     }
 
     String getTitle() {
-      if (txn.serviceType == 'admin_credit') return 'ADMIN CREDIT';
-      if (txn.serviceType == 'admin_debit') return 'ADMIN DEBIT';
+      if (txn.serviceType == 'admin_credit') return 'Admin Credit';
+      if (txn.serviceType == 'admin_debit') return 'Admin Debit';
       return txn.transactionTitle;
     }
     
     String getSubtitle() {
-      if (txn.serviceType == 'admin_credit') return 'Wallet credited by administrator';
-      if (txn.serviceType == 'admin_debit') return 'Wallet debited by administrator';
+      if (txn.serviceType == 'admin_credit') return 'Wallet Top-up · Credited by Admin';
+      if (txn.serviceType == 'admin_debit') return 'Wallet Adjustment · Debited by Admin';
       if (txn.serviceType == 'wallet_topup') return 'UPI';
       if (txn.customerIdentifier.isNotEmpty) return txn.customerIdentifier;
-      if (txn.referenceId.isNotEmpty) return 'Ref: ${txn.referenceId}';
+      if (txn.displayReferenceId.isNotEmpty) return 'Ref: ${txn.displayReferenceId}';
       return 'Completed';
     }
 
     final accentColor = getAccentColor();
-    final amountFormatted = CurrencyFormatter.fromPaise(txn.amountPaise);
+    final amountFormatted = CurrencyFormatter.fromPaise(txn.displayAmountPaise);
     
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -763,14 +764,10 @@ class _WalletTransactionTile extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(getIcon(), color: accentColor, size: 24),
+                  TransactionLogoBadge(
+                    transaction: txn,
+                    size: 48,
+                    borderRadius: 14,
                   ),
                   const SizedBox(width: 16),
                   Expanded(

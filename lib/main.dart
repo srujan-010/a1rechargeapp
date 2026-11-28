@@ -9,6 +9,7 @@ import 'core/theme/app_theme.dart';
 import 'routes/app_router.dart';
 
 import 'core/utils/app_lifecycle_observer.dart';
+import 'core/services/wallet_sync_manager.dart';
 
 import 'dart:async';
 
@@ -37,6 +38,7 @@ class A1RechargeApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'A1 Recharge',
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: rootScaffoldMessengerKey,
 
       // Theme — light mode only. Dark Mode → Coming Soon (see Settings screen)
       theme: AppTheme.lightTheme,

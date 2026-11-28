@@ -49,6 +49,9 @@ const transactionSchema = new mongoose.Schema({
     required: true,
     unique: true,
   },
+  displayRefId: {
+    type: String,
+  },
   description: {
     type: String,
   },
@@ -120,6 +123,7 @@ const transactionSchema = new mongoose.Schema({
 
 transactionSchema.index({ userId: 1, createdAt: -1 });
 transactionSchema.index({ userId: 1, service: 1, status: 1 });
+transactionSchema.index({ displayRefId: 1 }, { unique: true, sparse: true });
 
 const Transaction = mongoose.model('Transaction', transactionSchema);
 module.exports = Transaction;

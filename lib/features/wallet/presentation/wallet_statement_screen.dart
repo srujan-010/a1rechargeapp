@@ -9,6 +9,7 @@ import '../../../core/theme/app_text_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/logger.dart';
 import '../../../core/widgets/loading_skeleton.dart';
+import '../../../core/widgets/transaction_logo_badge.dart';
 import '../../../core/providers/core_providers.dart';
 import '../../dashboard/presentation/dashboard_providers.dart';
 import '../../history/presentation/history_providers.dart';
@@ -624,14 +625,10 @@ class _TransactionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isCredit = transaction.isCredit;
     final String amountText = isCredit
-        ? '+${CurrencyFormatter.fromPaise(transaction.amountPaise)}'
-        : '-${CurrencyFormatter.fromPaise(transaction.amountPaise)}';
+        ? '+${CurrencyFormatter.fromPaise(transaction.displayAmountPaise)}'
+        : '-${CurrencyFormatter.fromPaise(transaction.displayAmountPaise)}';
 
     final String formattedDate = DateFormat('dd MMM, h:mm a').format(transaction.createdAt);
-
-    final Color iconColor = isCredit ? AppColors.success : AppColors.primaryBlue;
-    final Color iconBg = isCredit ? AppColors.successLight : AppColors.primaryBlueLight;
-    final IconData iconData = isCredit ? Icons.add : Icons.north_east;
 
     return Material(
       color: Colors.white,
@@ -649,15 +646,11 @@ class _TransactionCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              // Icon Indicator
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(iconData, color: iconColor, size: 20),
+              // Operator / Service Logo Badge
+              TransactionLogoBadge(
+                transaction: transaction,
+                size: 42,
+                borderRadius: 12,
               ),
               const SizedBox(width: 12),
 
@@ -684,10 +677,10 @@ class _TransactionCard extends StatelessWidget {
                         fontSize: 11.5,
                       ),
                     ),
-                    if (transaction.referenceId.isNotEmpty) ...[
+                    if (transaction.displayReferenceId.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(
-                        'Ref: ${transaction.referenceId}',
+                        'Ref: ${transaction.displayReferenceId}',
                         style: AppTextTheme.textTheme.labelSmall?.copyWith(
                           color: AppColors.textHint,
                           fontSize: 10.5,

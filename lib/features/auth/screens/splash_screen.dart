@@ -86,34 +86,32 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with TickerProvider
   Future<void> _checkAuth() async {
     final startTime = DateTime.now();
 
-    // 1. Local storage & local Firebase init
+    // 1. Local storage & Firebase init + JWT check in parallel for instant startup
+    bool hasJwt = false;
     try {
-      await LocalCacheService.initialize();
+      await Future.wait([
+        LocalCacheService.initialize().catchError((e) {
+          AppLogger.warning('LocalCacheService init error: $e', tag: 'Splash');
+        }),
+        if (!kIsWeb)
+          Firebase.initializeApp(
+            options: DefaultFirebaseOptions.currentPlatform,
+          ).catchError((e) {
+            AppLogger.warning('Firebase local init error: $e', tag: 'Splash');
+            return Firebase.app();
+          }),
+        ref.read(hasValidJwtProvider.future).then((val) {
+          hasJwt = val;
+        }).catchError((e) {
+          AppLogger.warning('JWT check error: $e', tag: 'Splash');
+        }),
+      ]);
     } catch (e) {
-      AppLogger.warning('LocalCacheService init error: $e', tag: 'Splash');
-    }
-
-    try {
-      if (!kIsWeb) {
-        await Firebase.initializeApp(
-          options: DefaultFirebaseOptions.currentPlatform,
-        );
-      }
-    } catch (e) {
-      AppLogger.warning('Firebase local init error: $e', tag: 'Splash');
+      AppLogger.warning('Startup init error: $e', tag: 'Splash');
     }
 
     StartupTracker.instance.markLocalInitCompleted();
-
     AppLogger.info('[SECURITY_PIN] App startup', tag: 'SECURITY_PIN');
-
-    // 2. Restore & validate JWT locally (non-blocking network)
-    bool hasJwt = false;
-    try {
-      hasJwt = await ref.read(hasValidJwtProvider.future);
-    } catch (e) {
-      AppLogger.warning('JWT check error: $e', tag: 'Splash');
-    }
 
     String targetRoute;
     if (!hasJwt) {
@@ -121,16 +119,21 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with TickerProvider
     } else {
       AppLogger.info('[SECURITY_PIN] Authentication session restored', tag: 'SECURITY_PIN');
 
-      final secureStorage = ref.read(secureStorageProvider);
-      final isSecPinEnabled = await secureStorage.isSecurityPinEnabled();
+      // Ensure Security PIN state is resolved BEFORE navigating away from Splash
+      // so the Dashboard NEVER flashes before the Security PIN prompt.
+      await ref.read(securityPinProvider.notifier).ensureInitialized();
+
       final secPinState = ref.read(securityPinProvider);
-      final isConfigured = secPinState.securityPinConfigured ?? isSecPinEnabled;
+      final isProtectionActive = secPinState.isProtectionActive;
       final isUnlocked = secPinState.isAppUnlocked;
 
-      AppLogger.info('[SECURITY_PIN] Security PIN configured: ${isConfigured ? "YES" : "NO"}', tag: 'SECURITY_PIN');
+      AppLogger.info(
+        '[SECURITY_PIN] configured=${secPinState.securityPinConfigured}, enabled=${secPinState.securityPinEnabled}, protectionActive=$isProtectionActive',
+        tag: 'SECURITY_PIN',
+      );
 
-      if (isConfigured && !isUnlocked) {
-        AppLogger.info('[SECURITY_PIN] Unlock screen required', tag: 'SECURITY_PIN');
+      if (isProtectionActive && !isUnlocked) {
+        AppLogger.info('[SECURITY_PIN] Unlock screen required immediately', tag: 'SECURITY_PIN');
         targetRoute = RouteNames.appLock;
       } else {
         targetRoute = RouteNames.dashboard;
@@ -139,9 +142,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with TickerProvider
 
     StartupTracker.instance.markNavDecisionCompleted();
 
-    // 3. Keep splash visible for ~1.2 seconds for smooth transition
+    // 3. Keep splash brief (~400ms) for snappy startup
     final elapsedMs = DateTime.now().difference(startTime).inMilliseconds;
-    final remainingDelay = (1200 - elapsedMs).clamp(0, 1200);
+    final remainingDelay = (400 - elapsedMs).clamp(0, 400);
     if (remainingDelay > 0) {
       await Future.delayed(Duration(milliseconds: remainingDelay));
     }

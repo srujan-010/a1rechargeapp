@@ -88,25 +88,38 @@ const executeDthRecharge = async (req, res, next) => {
       });
     }
 
-    // 3. Validate Wallet MPIN
+    // 3. Validate Wallet MPIN or Biometric Payment Token
     if (paymentMode === 'wallet') {
-      const inputMpin = req.body.walletMpin || mpin;
-      if (!inputMpin) {
-        console.log(`[DTH] Validation Failed: Missing Wallet MPIN`);
-        return res.status(400).json({
-          success: false,
-          step: "MPIN Validation",
-          error: "Wallet MPIN is required for wallet payments"
-        });
-      }
-      const isMpinValid = await req.user.matchWalletMpin(inputMpin);
-      if (!isMpinValid) {
-        console.log(`[DTH] Validation Failed: Invalid Wallet MPIN`);
-        return res.status(400).json({
-          success: false,
-          step: "MPIN Validation",
-          error: "Invalid Wallet MPIN entered"
-        });
+      const biometricAuthToken = req.body.biometricAuthToken;
+      if (biometricAuthToken) {
+        const { verifyBiometricPaymentToken } = require('./walletMpinController');
+        const isBioValid = await verifyBiometricPaymentToken({ token: biometricAuthToken, userId });
+        if (!isBioValid) {
+          return res.status(401).json({
+            success: false,
+            step: "Biometric Validation",
+            error: "Invalid or expired biometric payment authorization. Please use Wallet MPIN."
+          });
+        }
+      } else {
+        const inputMpin = req.body.walletMpin || mpin;
+        if (!inputMpin) {
+          console.log(`[DTH] Validation Failed: Missing Wallet MPIN`);
+          return res.status(400).json({
+            success: false,
+            step: "MPIN Validation",
+            error: "Wallet MPIN is required for wallet payments"
+          });
+        }
+        const isMpinValid = await req.user.matchWalletMpin(inputMpin);
+        if (!isMpinValid) {
+          console.log(`[DTH] Validation Failed: Invalid Wallet MPIN`);
+          return res.status(400).json({
+            success: false,
+            step: "MPIN Validation",
+            error: "Invalid Wallet MPIN entered"
+          });
+        }
       }
     }
 

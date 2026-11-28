@@ -1,8 +1,8 @@
 // lib/core/services/wallet_sync_manager.dart
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'package:flutter/foundation.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_config.dart';
 import '../providers/core_providers.dart';
@@ -12,6 +12,12 @@ import '../services/notification_service.dart';
 import '../utils/logger.dart';
 import '../../features/dashboard/presentation/dashboard_providers.dart';
 import '../../features/history/presentation/history_providers.dart';
+import '../../features/wallet/domain/models/wallet_transaction.dart';
+
+/// Global ScaffoldMessengerKey for displaying real-time wallet credit/debit notifications
+/// regardless of which screen/tab the retailer is currently viewing.
+final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 
 /// Central real-time synchronization manager for A1 Recharge.
 /// Keeps wallet balances and transaction history in perfect, automatic synchronization
@@ -23,7 +29,8 @@ class WalletSyncManager {
 
   final Ref ref;
 
-  HttpClient? _httpClient;
+  Dio? _sseDio;
+  CancelToken? _sseCancelToken;
   StreamSubscription? _sseSubscription;
   StreamSubscription? _connectivitySubscription;
   StreamSubscription? _fcmSubscription;
@@ -35,6 +42,7 @@ class WalletSyncManager {
   bool _isConnected = false;
   bool _isForeground = true;
   int _reconnectAttempts = 0;
+  Future<void>? _inFlightSync;
 
   // Event deduplication cache: retains last 200 processed eventIds
   final Set<String> _processedEventIds = {};
@@ -123,70 +131,79 @@ class WalletSyncManager {
 
       AppLogger.info('[WALLET_SYNC] Connecting to real-time events at: ${uri.replace(queryParameters: {'token': '***'})}', tag: 'WalletSync');
 
-      if (!kIsWeb) {
-        _httpClient = HttpClient();
-        _httpClient!.connectionTimeout = const Duration(seconds: 15);
+      _sseDio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: Duration.zero,
+        ),
+      );
+      _sseCancelToken = CancelToken();
 
-        final request = await _httpClient!.getUrl(uri);
-        request.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
-        request.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-        request.headers.set('X-App-Platform', Platform.isAndroid ? 'android' : 'ios');
+      final response = await _sseDio!.get<ResponseBody>(
+        uri.toString(),
+        cancelToken: _sseCancelToken,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {
+            'Accept': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            'Authorization': 'Bearer $token',
+          },
+        ),
+      );
 
-        final response = await request.close();
+      if (response.statusCode == 200 && response.data != null) {
+        _isConnected = true;
+        _isConnecting = false;
+        _reconnectAttempts = 0;
+        AppLogger.info('[WALLET_SYNC] Real-time SSE stream connected successfully!', tag: 'WalletSync');
 
-        if (response.statusCode == 200) {
-          _isConnected = true;
-          _isConnecting = false;
-          _reconnectAttempts = 0;
-          AppLogger.info('[WALLET_SYNC] Real-time SSE stream connected successfully!', tag: 'WalletSync');
+        String currentEvent = '';
+        final buffer = StringBuffer();
 
-          String currentEvent = '';
-          final buffer = StringBuffer();
-
-          _sseSubscription = response
-              .transform(utf8.decoder)
-              .transform(const LineSplitter())
-              .listen(
-            (line) {
-              final trimmed = line.trim();
-              if (trimmed.isEmpty) {
-                // Dispatch event on double newline (end of SSE block)
-                if (buffer.isNotEmpty) {
-                  _handleEventMessage(currentEvent, buffer.toString());
-                  buffer.clear();
-                  currentEvent = '';
-                }
-                return;
+        _sseSubscription = response.data!.stream
+            .cast<List<int>>()
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .listen(
+          (line) {
+            final trimmed = line.trim();
+            if (trimmed.isEmpty) {
+              // Dispatch event on double newline (end of SSE block)
+              if (buffer.isNotEmpty) {
+                _handleEventMessage(currentEvent, buffer.toString());
+                buffer.clear();
+                currentEvent = '';
               }
+              return;
+            }
 
-              if (trimmed.startsWith(':')) {
-                // SSE comment / keepalive ping
-                return;
-              }
+            if (trimmed.startsWith(':')) {
+              // SSE comment / keepalive ping
+              return;
+            }
 
-              if (trimmed.startsWith('event:')) {
-                currentEvent = trimmed.substring(6).trim();
-              } else if (trimmed.startsWith('data:')) {
-                final dataContent = trimmed.substring(5).trim();
-                if (buffer.isNotEmpty) buffer.write('\n');
-                buffer.write(dataContent);
-              }
-            },
-            onDone: () {
-              AppLogger.warning('[WALLET_SYNC] Real-time SSE stream closed by server.', tag: 'WalletSync');
-              _onStreamDisconnected();
-            },
-            onError: (err) {
-              AppLogger.error('[WALLET_SYNC] SSE stream error: $err', tag: 'WalletSync');
-              _onStreamDisconnected();
-            },
-            cancelOnError: true,
-          );
-        } else {
-          AppLogger.warning('[WALLET_SYNC] SSE connection failed with HTTP status ${response.statusCode}', tag: 'WalletSync');
-          _onStreamDisconnected();
-        }
+            if (trimmed.startsWith('event:')) {
+              currentEvent = trimmed.substring(6).trim();
+            } else if (trimmed.startsWith('data:')) {
+              final dataContent = trimmed.substring(5).trim();
+              if (buffer.isNotEmpty) buffer.write('\n');
+              buffer.write(dataContent);
+            }
+          },
+          onDone: () {
+            AppLogger.warning('[WALLET_SYNC] Real-time SSE stream closed by server.', tag: 'WalletSync');
+            _onStreamDisconnected();
+          },
+          onError: (err) {
+            AppLogger.error('[WALLET_SYNC] SSE stream error: $err', tag: 'WalletSync');
+            _onStreamDisconnected();
+          },
+          cancelOnError: true,
+        );
+      } else {
+        AppLogger.warning('[WALLET_SYNC] SSE connection failed with HTTP status ${response.statusCode}', tag: 'WalletSync');
+        _onStreamDisconnected();
       }
     } catch (e) {
       AppLogger.error('[WALLET_SYNC] Error connecting to SSE: $e', tag: 'WalletSync');
@@ -222,9 +239,15 @@ class WalletSyncManager {
     _sseSubscription?.cancel();
     _sseSubscription = null;
     try {
-      _httpClient?.close(force: true);
+      if (_sseCancelToken != null && !_sseCancelToken!.isCancelled) {
+        _sseCancelToken!.cancel('SSE disconnected');
+      }
     } catch (_) {}
-    _httpClient = null;
+    _sseCancelToken = null;
+    try {
+      _sseDio?.close(force: true);
+    } catch (_) {}
+    _sseDio = null;
     _isConnected = false;
   }
 
@@ -251,14 +274,66 @@ class WalletSyncManager {
 
       AppLogger.info('[WALLET_SYNC] Received real-time event: "$eventName" -> $dataJson', tag: 'WalletSync');
 
-      if (eventName == 'wallet.updated' || eventName == 'transaction.updated' || eventName == 'connected') {
-        if (eventName != 'connected') {
-          syncAuthoritativeData();
+      if (eventName == 'wallet.updated' || eventName == 'transaction.updated') {
+        if (eventName == 'wallet.updated') {
+          _showWalletEventBanner(payload);
         }
+        syncAuthoritativeData();
       }
     } catch (e) {
       AppLogger.error('[WALLET_SYNC] Failed to process event data: $e', tag: 'WalletSync');
     }
+  }
+
+  void _showWalletEventBanner(Map<String, dynamic> payload) {
+    final opType = (payload['operationType'] as String? ?? '').toUpperCase();
+    final rawAmountPaise = payload['amountPaise'];
+    if (rawAmountPaise is! num || rawAmountPaise <= 0) return;
+
+    final paise = rawAmountPaise.toInt();
+    final amountStr = paise % 100 == 0
+        ? '₹${paise ~/ 100}'
+        : '₹${(paise / 100).toStringAsFixed(2)}';
+
+    String? message;
+    Color bgColor = const Color(0xFF10B981);
+    IconData icon = Icons.account_balance_wallet;
+
+    if (opType == 'ADMIN_CREDIT' || opType == 'RAZORPAY_WALLET_CREDIT' || opType == 'WALLET_TOPUP') {
+      message = '$amountStr has been credited to your wallet';
+    } else if (opType == 'ADMIN_DEBIT') {
+      message = '$amountStr has been debited from your wallet';
+      bgColor = const Color(0xFFF59E0B);
+    } else if (opType == 'REFUND' || opType == 'HOLD_RELEASED') {
+      message = '$amountStr has been returned to your wallet';
+    }
+
+    if (message == null) return;
+
+    final messenger = rootScaffoldMessengerKey.currentState;
+    if (messenger == null) return;
+
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(icon, color: Colors.white, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: bgColor,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
   }
 
   /// Explicit event trigger from outside (e.g. FCM push notification in foreground).
@@ -270,38 +345,40 @@ class WalletSyncManager {
 
   /// Synchronizes wallet balance, statement, recent transactions, and earnings summary
   /// authoritatively from the backend server.
+  /// Preserves the currently displayed balance while refreshing and deduplicates concurrent syncs.
   Future<void> syncAuthoritativeData() async {
+    if (_inFlightSync != null) return _inFlightSync;
+
     final session = ref.read(sessionProvider).valueOrNull;
     if (session == null || session.isPersonal) return;
 
     AppLogger.info('[WALLET_SYNC] Authoritative synchronization started...', tag: 'WalletSync');
 
-    try {
-      // 1. Delete stale cache entries from Hive
-      final cache = LocalCacheService.instance;
-      cache.delete(cache.walletBox, 'cached_balance');
-      cache.delete(cache.historyBox, 'cached_statement');
-      cache.delete(cache.walletBox, 'cached_recent_txns');
-      cache.delete(cache.dashboardBox, 'cached_summary');
+    final completer = Completer<void>();
+    _inFlightSync = completer.future;
 
-      // 2. Invalidate Riverpod state notifiers
-      ref.invalidate(walletBalanceProvider);
-      ref.invalidate(recentTransactionsProvider);
-      ref.invalidate(historyTransactionsProvider);
+    try {
+      // 1. Refresh wallet balance & recent transactions FIRST without clearing cached_balance
+      //    so the displayed balance NEVER temporarily drops to ₹0.
+      await Future.wait<Object>([
+        ref.read(walletBalanceProvider.notifier).syncAuthoritative(clearCache: false),
+        ref.read(recentTransactionsProvider.notifier).syncAuthoritative().catchError((_) => <WalletTransaction>[]),
+      ]).timeout(const Duration(seconds: 5), onTimeout: () => <Object>[]);
+
+      // 2. Refresh heavier history & analytics in the background without blocking balance refresh
+      final cache = LocalCacheService.instance;
+      cache.delete(cache.historyBox, 'cached_statement');
+      cache.delete(cache.dashboardBox, 'cached_summary');
+      unawaited(ref.read(historyTransactionsProvider.notifier).syncAuthoritative().catchError((_) => <WalletTransaction>[]));
       ref.invalidate(earningsSummaryProvider);
       ref.invalidate(dashboardAnalyticsProvider('today'));
-
-      // 3. Trigger immediate authoritative network reads concurrently
-      await Future.wait<Object>([
-        ref.read(walletBalanceProvider.future).catchError((_) => ref.read(walletBalanceProvider).valueOrNull ?? ''),
-        ref.read(recentTransactionsProvider.future).catchError((_) => <Object>[]),
-        ref.read(historyTransactionsProvider.future).catchError((_) => <Object>[]),
-        ref.read(earningsSummaryProvider.future).catchError((_) => <String, dynamic>{}),
-      ]).timeout(const Duration(seconds: 10), onTimeout: () => <Object>[]);
 
       AppLogger.info('[WALLET_SYNC] Authoritative synchronization completed successfully.', tag: 'WalletSync');
     } catch (e) {
       AppLogger.warning('[WALLET_SYNC] Authoritative synchronization encountered non-critical error: $e', tag: 'WalletSync');
+    } finally {
+      _inFlightSync = null;
+      if (!completer.isCompleted) completer.complete();
     }
   }
 

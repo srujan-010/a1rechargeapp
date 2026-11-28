@@ -18,6 +18,7 @@ import '../../notifications/presentation/notifications_providers.dart';
 import '../../wallet_mpin/providers/wallet_mpin_provider.dart';
 import '../../commission/presentation/commission_providers.dart';
 import '../../commission/domain/models/commission_slab.dart';
+import '../../../core/widgets/transaction_logo_badge.dart';
 import 'dashboard_providers.dart';
 import '../../personal/presentation/personal_providers.dart';
 import '../../history/presentation/history_providers.dart';
@@ -529,11 +530,14 @@ class _WalletBalanceCardState extends ConsumerState<_WalletBalanceCard> {
   @override
   Widget build(BuildContext context) {
     final balanceAsync = ref.watch(walletBalanceProvider);
+    final isRefreshing = ref.watch(walletBalanceRefreshingProvider);
+    final balanceError = ref.watch(walletBalanceErrorProvider);
 
     return balanceAsync.when(
+      skipLoadingOnRefresh: true,
       loading: () => const WalletCardSkeleton(),
       error: (e, _) => _buildErrorCard(),
-      data: (balance) => _buildCard(balance),
+      data: (balance) => _buildCard(balance, isRefreshing: isRefreshing, balanceError: balanceError),
     );
   }
 
@@ -563,7 +567,7 @@ class _WalletBalanceCardState extends ConsumerState<_WalletBalanceCard> {
     );
   }
 
-  Widget _buildCard(dynamic balance) {
+  Widget _buildCard(dynamic balance, {bool isRefreshing = false, String? balanceError}) {
     final available = CurrencyFormatter.fromPaise(balance.availablePaise);
     final hold = CurrencyFormatter.fromPaise((balance.onHoldPaise as num).abs().toInt());
     final isHidden = _hideBalance;
@@ -591,13 +595,28 @@ class _WalletBalanceCardState extends ConsumerState<_WalletBalanceCard> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Available Balance',
-                style: TextStyle(
-                  color: Colors.white.withOpacity(0.8),
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
+              Row(
+                children: [
+                  Text(
+                    'Available Balance',
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.8),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  if (isRefreshing) ...[
+                    const SizedBox(width: 8),
+                    const SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+                      ),
+                    ),
+                  ],
+                ],
               ),
               GestureDetector(
                 onTap: () => setState(() => _hideBalance = !_hideBalance),
@@ -616,6 +635,34 @@ class _WalletBalanceCardState extends ConsumerState<_WalletBalanceCard> {
               ),
             ],
           ),
+          if (balanceError != null) ...[
+            const SizedBox(height: 6),
+            GestureDetector(
+              onTap: () => ref.read(walletBalanceProvider.notifier).syncAuthoritative(),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.refresh_rounded, size: 12, color: Colors.white70),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        balanceError,
+                        style: const TextStyle(color: Colors.white70, fontSize: 11),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           
           // Large Balance (Actual Ledger Wallet Balance)
@@ -1257,19 +1304,11 @@ class _TransactionTile extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  // Icon/Logo
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: iconBgColor,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: serviceIcon != null 
-                        ? Icon(serviceIcon, color: iconColor, size: 22)
-                        : Icon(iconData, color: iconColor, size: 22),
-                    ),
+                  // Operator / Service Logo Badge
+                  TransactionLogoBadge(
+                    transaction: txn,
+                    size: 46,
+                    borderRadius: 14,
                   ),
                   const SizedBox(width: 14),
 
@@ -1326,7 +1365,7 @@ class _TransactionTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
-                        '$amountSign₹${(txn.amountPaise / 100).toStringAsFixed(2)}',
+                        '$amountSign₹${(txn.displayAmountPaise / 100).toStringAsFixed(2)}',
                         style: TextStyle(
                           color: amountColor,
                           fontWeight: FontWeight.w800,

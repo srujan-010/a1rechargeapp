@@ -17,6 +17,7 @@ import '../../../core/providers/core_providers.dart';
 import '../../../core/utils/razorpay_web_helper.dart';
 import '../../../core/utils/logger.dart';
 import '../../payment/providers/payment_session_provider.dart';
+import '../../wallet_mpin/providers/wallet_mpin_provider.dart';
 import '../../../core/services/razorpay_service.dart';
 
 enum PaymentMethod { wallet, upi }
@@ -139,6 +140,26 @@ class _RechargeConfirmationScreenState extends ConsumerState<RechargeConfirmatio
   }
 
   void _processRecharge(String pin) {
+    _navigateToProcessing(mpin: pin);
+  }
+
+  Future<void> _authorizeWithBiometric() async {
+    setState(() => _errorText = null);
+    final token = await ref.read(walletMpinProvider.notifier).authorizeWithBiometric(
+          reason: 'Authenticate to authorize wallet recharge',
+        );
+    if (!mounted) return;
+    if (token != null) {
+      _navigateToProcessing(biometricAuthToken: token);
+    } else {
+      final err = ref.read(walletMpinProvider).error;
+      if (err != null && err.isNotEmpty) {
+        setState(() => _errorText = err);
+      }
+    }
+  }
+
+  void _navigateToProcessing({String? mpin, String? biometricAuthToken}) {
     final state = ref.read(rechargeFlowProvider);
     final isDth = state.operator?.type == OperatorType.dth;
 
@@ -155,7 +176,8 @@ class _RechargeConfirmationScreenState extends ConsumerState<RechargeConfirmatio
     context.pushReplacement(
       RouteNames.rechargeProcessing,
       extra: {
-        'mpin': pin,
+        if (mpin != null) 'mpin': mpin,
+        if (biometricAuthToken != null) 'biometricAuthToken': biometricAuthToken,
         'paymentMode': 'wallet',
         'phoneNumber': state.phoneNumber,
         'operatorId': state.operator!.id,
@@ -758,31 +780,57 @@ class _RechargeConfirmationScreenState extends ConsumerState<RechargeConfirmatio
                   ),
                 ),
               ] else if (activeMethod == PaymentMethod.wallet) ...[
-                Center(
-                  child: Column(
-                    children: [
-                      Text(
-                        'Pay ${CurrencyFormatter.fromPaise(payableAmountPaise)} via Wallet',
-                        style: AppTextTheme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: AppColors.primaryBlue),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Enter 6-digit MPIN to authorize payment',
-                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                      ),
-                    ],
-                  ),
+                Builder(
+                  builder: (context) {
+                    final mpinState = ref.watch(walletMpinProvider);
+                    final mpinLength = mpinState.walletMpinLength;
+                    return Column(
+                      children: [
+                        Center(
+                          child: Column(
+                            children: [
+                              Text(
+                                'Pay ${CurrencyFormatter.fromPaise(payableAmountPaise)} via Wallet',
+                                style: AppTextTheme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: AppColors.primaryBlue),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Enter $mpinLength-digit MPIN to authorize payment',
+                                style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        if (_isLoading || mpinState.isBiometricProcessing)
+                          const Center(child: CircularProgressIndicator())
+                        else ...[
+                          PinEntryWidget(
+                            key: ValueKey('recharge_mpin_$mpinLength'),
+                            length: mpinLength,
+                            controller: _pinController,
+                            errorText: _errorText,
+                            onCompleted: _processRecharge,
+                          ),
+                          if (mpinState.biometricPaymentEnabled) ...[
+                            const SizedBox(height: AppSpacing.md),
+                            OutlinedButton.icon(
+                              onPressed: _authorizeWithBiometric,
+                              icon: const Icon(Icons.fingerprint_rounded, color: AppColors.primaryBlue),
+                              label: const Text('Pay with Biometric (Fingerprint / Face)'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.primaryBlue,
+                                side: const BorderSide(color: AppColors.primaryBlue),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ],
+                    );
+                  },
                 ),
-                const SizedBox(height: AppSpacing.lg),
-                
-                if (_isLoading)
-                  const Center(child: CircularProgressIndicator())
-                else
-                  PinEntryWidget(
-                    controller: _pinController,
-                    errorText: _errorText,
-                    onCompleted: _processRecharge,
-                  ),
               ] else if (activeMethod == PaymentMethod.upi) ...[
                 const SizedBox(height: AppSpacing.md),
                 if (_isLoading)

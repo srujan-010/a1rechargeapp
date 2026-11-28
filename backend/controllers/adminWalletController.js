@@ -92,7 +92,9 @@ const creditRetailerWallet = async (req, res, next) => {
     const amountRupeesVal = Number((parsedPaise / 100).toFixed(2));
     const prevRupeesVal = Number((previousBalancePaise / 100).toFixed(2));
     const newRupeesVal = Number((newBalancePaise / 100).toFixed(2));
-    const remarkText = remark && remark.trim().length > 0 ? remark.trim() : 'Wallet credited by administrator';
+    const remarkText = remark && remark.trim().length > 0 ? remark.trim() : 'Credited by Admin';
+    const { generateReadableRef } = require('../services/referenceGenerator.service');
+    const displayRefId = await generateReadableRef('ACR');
 
     // 5. Create WalletLedger record
     await WalletLedger.create({
@@ -107,6 +109,7 @@ const creditRetailerWallet = async (req, res, next) => {
       balanceAfter: newRupeesVal,
       referenceType: 'ADMIN_CREDIT',
       referenceId: effectiveRefId,
+      displayRefId,
       remark: remarkText,
       description: remarkText,
     });
@@ -124,6 +127,7 @@ const creditRetailerWallet = async (req, res, next) => {
       adminName: req.user.name || 'System Admin',
       reason: remarkText,
       referenceId: effectiveRefId,
+      displayRefId,
       description: remarkText,
       closingBalancePaise: newBalancePaise,
       recipientName: retailerUser.name,
@@ -167,6 +171,7 @@ const creditRetailerWallet = async (req, res, next) => {
         walletBalancePaise: newBalancePaise,
         holdAmountPaise: updatedWallet.onHoldPaise || 0,
         availablePaise: Math.max(0, newBalancePaise - (updatedWallet.onHoldPaise || 0)),
+        amountPaise: parsedPaise,
         transactionId: transaction._id,
         referenceId: effectiveRefId,
         reason: remarkText,
@@ -474,7 +479,9 @@ const debitRetailerWallet = async (req, res, next) => {
     const amountRupeesVal = Number((parsedPaise / 100).toFixed(2));
     const prevRupeesVal = Number((previousBalancePaise / 100).toFixed(2));
     const newRupeesVal = Number((newBalancePaise / 100).toFixed(2));
-    const remarkText = remark && remark.trim().length > 0 ? remark.trim() : 'Wallet debited by administrator';
+    const remarkText = remark && remark.trim().length > 0 ? remark.trim() : 'Debited by Admin';
+    const { generateReadableRef } = require('../services/referenceGenerator.service');
+    const displayRefId = await generateReadableRef('ADB');
 
     // 5. Create WalletLedger record
     await WalletLedger.create({
@@ -489,6 +496,7 @@ const debitRetailerWallet = async (req, res, next) => {
       balanceAfter: newRupeesVal,
       referenceType: 'ADMIN_DEBIT',
       referenceId: effectiveRefId,
+      displayRefId,
       remark: remarkText,
       description: remarkText,
     });
@@ -506,6 +514,7 @@ const debitRetailerWallet = async (req, res, next) => {
       adminName: req.user.name || 'System Admin',
       reason: remarkText,
       referenceId: effectiveRefId,
+      displayRefId,
       description: remarkText,
       closingBalancePaise: newBalancePaise,
       recipientName: retailerUser.name,
@@ -551,6 +560,7 @@ const debitRetailerWallet = async (req, res, next) => {
         walletBalancePaise: newBalancePaise,
         holdAmountPaise: updatedWallet.onHoldPaise || 0,
         availablePaise: Math.max(0, newBalancePaise - (updatedWallet.onHoldPaise || 0)),
+        amountPaise: parsedPaise,
         transactionId: transaction._id,
         referenceId: effectiveRefId,
         reason: remarkText,

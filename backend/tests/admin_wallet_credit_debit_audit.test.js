@@ -173,9 +173,9 @@ describe('Admin Wallet Adjustment Audit & Retention Test Suite', () => {
     const item = statementResponse.data.find(i => i.referenceNumber === refId);
     expect(item).toBeDefined();
     expect(item.serviceType).toBe('admin_debit');
-    expect(item.transactionTitle).toBe('ADMIN DEBIT');
+    expect(item.transactionTitle).toBe('Admin Debit');
     expect(item.type).toBe('debit');
-    expect(item.operatorName).toBe('Admin');
+    expect(item.operatorName).toBe('Wallet Adjustment');
     expect(item.paymentMethod).toBe('ADMIN');
   });
 

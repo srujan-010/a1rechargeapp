@@ -11,6 +11,7 @@ abstract final class ApiEndpoints {
   static const String securityPinCreate = '/security-pin/create';
   static const String securityPinVerify = '/security-pin/verify';
   static const String securityPinChange = '/security-pin/change';
+  static const String securityPinToggle = '/security-pin/toggle';
   static const String securityPinForgotSendOtp = '/security-pin/forgot/send-otp';
   static const String securityPinForgotVerifyOtp = '/security-pin/forgot/verify-otp';
   static const String securityPinReset = '/security-pin/reset';

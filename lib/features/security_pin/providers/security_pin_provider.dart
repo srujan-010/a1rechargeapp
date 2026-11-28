@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,7 @@ import '../../../core/utils/logger.dart';
 
 class SecurityPinState {
   final bool? securityPinConfigured;
+  final bool? securityPinEnabled;
   final bool isAppUnlocked;
   final bool isLocked;
   final DateTime? lockUntil;
@@ -18,6 +20,7 @@ class SecurityPinState {
 
   const SecurityPinState({
     this.securityPinConfigured,
+    this.securityPinEnabled,
     this.isAppUnlocked = false,
     this.isLocked = false,
     this.lockUntil,
@@ -27,8 +30,12 @@ class SecurityPinState {
     this.resetToken,
   });
 
+  bool get isProtectionActive =>
+      (securityPinConfigured ?? false) && (securityPinEnabled ?? true);
+
   SecurityPinState copyWith({
     bool? securityPinConfigured,
+    bool? securityPinEnabled,
     bool? isAppUnlocked,
     bool? isLocked,
     DateTime? lockUntil,
@@ -39,6 +46,7 @@ class SecurityPinState {
   }) {
     return SecurityPinState(
       securityPinConfigured: securityPinConfigured ?? this.securityPinConfigured,
+      securityPinEnabled: securityPinEnabled ?? this.securityPinEnabled,
       isAppUnlocked: isAppUnlocked ?? this.isAppUnlocked,
       isLocked: isLocked ?? this.isLocked,
       lockUntil: lockUntil ?? this.lockUntil,
@@ -53,9 +61,46 @@ class SecurityPinState {
 class SecurityPinNotifier extends StateNotifier<SecurityPinState> {
   final ApiClient _apiClient;
   final Ref _ref;
+  Completer<void>? _initCompleter;
 
   SecurityPinNotifier(this._apiClient, this._ref) : super(const SecurityPinState()) {
-    fetchStatus();
+    ensureInitialized();
+  }
+
+  /// Fast startup initialization: reads local secure storage immediately so the router
+  /// never flashes the dashboard before checking PIN status, then syncs with server.
+  Future<void> ensureInitialized() async {
+    if (_initCompleter != null) return _initCompleter!.future;
+    _initCompleter = Completer<void>();
+
+    try {
+      final storage = _ref.read(secureStorageProvider);
+      final results = await Future.wait([
+        storage.hasSecurityPin(),
+        storage.isSecurityPinEnabled(),
+      ]);
+      final localHasPin = results[0];
+      final localEnabled = results[1];
+
+      if (localHasPin || localEnabled) {
+        state = state.copyWith(
+          securityPinConfigured: localHasPin || localEnabled,
+          securityPinEnabled: localEnabled,
+        );
+        // Complete immediately using local cache so startup is instant, then refresh from server
+        if (!_initCompleter!.isCompleted) _initCompleter!.complete();
+        unawaited(fetchStatus());
+      } else {
+        // Wait briefly for server status (e.g. fresh install / web session)
+        await fetchStatus().timeout(const Duration(milliseconds: 2500), onTimeout: () {});
+        if (!_initCompleter!.isCompleted) _initCompleter!.complete();
+      }
+    } catch (_) {
+      if (_initCompleter != null && !_initCompleter!.isCompleted) {
+        _initCompleter!.complete();
+      }
+    }
+    return _initCompleter!.future;
   }
 
   String _hashPin(String pin) {
@@ -74,6 +119,7 @@ class SecurityPinNotifier extends StateNotifier<SecurityPinState> {
 
   Future<void> fetchStatus() async {
     final storage = _ref.read(secureStorageProvider);
+    final bool localHasPin = await storage.hasSecurityPin();
     final bool localEnabled = await storage.isSecurityPinEnabled();
 
     try {
@@ -82,7 +128,8 @@ class SecurityPinNotifier extends StateNotifier<SecurityPinState> {
         final Map<String, dynamic> data = response.data is Map<String, dynamic>
             ? (response.data['data'] is Map<String, dynamic> ? response.data['data'] : response.data)
             : {};
-        final bool isConfigured = (data['securityPinConfigured'] as bool? ?? false) || localEnabled;
+        final bool isConfigured = (data['securityPinConfigured'] as bool? ?? false) || localHasPin;
+        final bool isEnabled = isConfigured && (data['securityPinEnabled'] as bool? ?? true);
         final bool isLocked = data['isLocked'] as bool? ?? false;
         final int failedAttempts = data['failedAttempts'] as int? ?? 0;
         DateTime? lockUntil;
@@ -90,25 +137,76 @@ class SecurityPinNotifier extends StateNotifier<SecurityPinState> {
           lockUntil = DateTime.tryParse(data['lockUntil'].toString());
         }
 
-        await storage.setSecurityPinEnabled(enabled: isConfigured);
+        await storage.setSecurityPinEnabled(enabled: isEnabled);
 
         state = state.copyWith(
           securityPinConfigured: isConfigured,
+          securityPinEnabled: isEnabled,
           isLocked: isLocked,
           lockUntil: lockUntil,
           failedAttempts: failedAttempts,
         );
-        AppLogger.info('[SECURITY_PIN] Security PIN configured: ${isConfigured ? "YES" : "NO"}', tag: 'SECURITY_PIN');
+        AppLogger.info('[SECURITY_PIN] configured=$isConfigured, enabled=$isEnabled', tag: 'SECURITY_PIN');
       } else {
-        state = state.copyWith(securityPinConfigured: localEnabled);
-        AppLogger.info('[SECURITY_PIN] Security PIN configured: ${localEnabled ? "YES" : "NO"}', tag: 'SECURITY_PIN');
+        state = state.copyWith(
+          securityPinConfigured: localHasPin || localEnabled,
+          securityPinEnabled: localEnabled,
+        );
       }
     } catch (_) {
-      // Fallback to local storage / SessionUser state if status endpoint is offline
       final user = _ref.read(sessionProvider).valueOrNull;
-      final bool isConfigured = user?.hasSecurityPin == true || localEnabled;
-      state = state.copyWith(securityPinConfigured: isConfigured);
-      AppLogger.info('[SECURITY_PIN] Security PIN configured: ${isConfigured ? "YES" : "NO"}', tag: 'SECURITY_PIN');
+      final bool isConfigured = user?.hasSecurityPin == true || localHasPin;
+      final bool isEnabled = isConfigured && (user?.securityPinEnabled ?? localEnabled);
+      state = state.copyWith(
+        securityPinConfigured: isConfigured,
+        securityPinEnabled: isEnabled,
+      );
+    }
+  }
+
+  /// Toggles Security PIN protection ON or OFF.
+  /// Disabling protection requires verifying the existing 6-digit Security PIN
+  /// and preserves the saved PIN hash so re-enabling does not require creating a new PIN.
+  Future<bool> toggleSecurityPin({required bool enabled, String? pin}) async {
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      final response = await _apiClient.post(
+        ApiEndpoints.securityPinToggle,
+        data: {
+          'enabled': enabled,
+          if (pin != null) 'securityPin': pin,
+        },
+      );
+
+      if (response.success) {
+        final storage = _ref.read(secureStorageProvider);
+        await storage.setSecurityPinEnabled(enabled: enabled);
+        if (pin != null) {
+          await storage.saveSecurityPinHash(_hashPin(pin));
+        }
+
+        state = state.copyWith(
+          isLoading: false,
+          securityPinConfigured: true,
+          securityPinEnabled: enabled,
+          isAppUnlocked: true,
+        );
+        return true;
+      }
+
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: response.message.isNotEmpty
+            ? response.message
+            : 'Failed to update Security PIN setting',
+      );
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e.toString().replaceAll('Exception: ', ''),
+      );
+      return false;
     }
   }
 
@@ -124,7 +222,7 @@ class SecurityPinNotifier extends StateNotifier<SecurityPinState> {
         await storage.saveSecurityPinHash(_hashPin(pin));
         await storage.setSecurityPinEnabled(enabled: true);
 
-        state = state.copyWith(isLoading: false, securityPinConfigured: true);
+        state = state.copyWith(isLoading: false, securityPinConfigured: true, securityPinEnabled: true);
         unlockApp();
         await fetchStatus();
         return true;

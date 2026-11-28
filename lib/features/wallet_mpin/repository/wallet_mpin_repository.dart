@@ -11,9 +11,9 @@ class WalletMpinRepository {
 
   WalletMpinRepository(this._apiService);
 
-  Future<void> createMpin(String mpin) async {
+  Future<void> createMpin(String mpin, {int? mpinLength}) async {
     try {
-      await _apiService.createMpin(mpin);
+      await _apiService.createMpin(mpin, mpinLength: mpinLength);
     } on AppException catch (e) {
       throw Exception(e.message);
     } catch (e) {
@@ -31,9 +31,17 @@ class WalletMpinRepository {
     }
   }
 
-  Future<void> changeMpin(String currentMpin, String newMpin) async {
+  Future<void> changeMpin(
+    String currentMpin,
+    String newMpin, {
+    int? newMpinLength,
+  }) async {
     try {
-      await _apiService.changeMpin(currentMpin, newMpin);
+      await _apiService.changeMpin(
+        currentMpin,
+        newMpin,
+        newMpinLength: newMpinLength,
+      );
     } on AppException catch (e) {
       throw Exception(e.message);
     } catch (e) {
@@ -65,9 +73,66 @@ class WalletMpinRepository {
     }
   }
 
-  Future<void> resetMpin(String resetToken, String newMpin) async {
+  Future<void> resetMpin(
+    String resetToken,
+    String newMpin, {
+    int? newMpinLength,
+  }) async {
     try {
-      await _apiService.resetMpin(resetToken, newMpin);
+      await _apiService.resetMpin(
+        resetToken,
+        newMpin,
+        newMpinLength: newMpinLength,
+      );
+    } on AppException catch (e) {
+      throw Exception(e.message);
+    } catch (e) {
+      throw Exception('An unexpected error occurred: $e');
+    }
+  }
+
+  Future<void> enableBiometricPayment({
+    required String mpin,
+    required String deviceId,
+    required String biometricSecret,
+  }) async {
+    try {
+      await _apiService.enableBiometricPayment(
+        mpin: mpin,
+        deviceId: deviceId,
+        biometricSecret: biometricSecret,
+      );
+    } on AppException catch (e) {
+      throw Exception(e.message);
+    } catch (e) {
+      throw Exception('An unexpected error occurred: $e');
+    }
+  }
+
+  Future<void> disableBiometricPayment() async {
+    try {
+      await _apiService.disableBiometricPayment();
+    } on AppException catch (e) {
+      throw Exception(e.message);
+    } catch (e) {
+      throw Exception('An unexpected error occurred: $e');
+    }
+  }
+
+  Future<String> authorizeBiometricPayment({
+    required String deviceId,
+    required String biometricSecret,
+  }) async {
+    try {
+      final res = await _apiService.authorizeBiometricPayment(
+        deviceId: deviceId,
+        biometricSecret: biometricSecret,
+      );
+      final token = res['paymentAuthToken'] as String?;
+      if (token == null || token.isEmpty) {
+        throw Exception('Biometric authorization token missing');
+      }
+      return token;
     } on AppException catch (e) {
       throw Exception(e.message);
     } catch (e) {

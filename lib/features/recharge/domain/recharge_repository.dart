@@ -21,6 +21,7 @@ abstract class RechargeRepository {
     required String serviceType,
     required int amountPaise,
     String? mpin,
+    String? biometricAuthToken,
     String? paymentMode,
     String? planId,
     String? planName,

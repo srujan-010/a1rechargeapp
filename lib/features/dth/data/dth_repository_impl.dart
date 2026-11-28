@@ -48,6 +48,7 @@ class DthRepositoryImpl implements DthRepository {
     required int amountPaise,
     String? packId,
     String? mpin,
+    String? biometricAuthToken,
     String? paymentMode,
   }) async {
     try {
@@ -60,6 +61,7 @@ class DthRepositoryImpl implements DthRepository {
           'amountPaise': amountPaise,
           if (packId != null) 'packId': packId,
           if (mpin != null) 'mpin': mpin,
+          if (biometricAuthToken != null) 'biometricAuthToken': biometricAuthToken,
           if (paymentMode != null) 'paymentMode': paymentMode,
         },
         fromJson: (json) {

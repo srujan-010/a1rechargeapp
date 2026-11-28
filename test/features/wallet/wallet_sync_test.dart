@@ -1,5 +1,6 @@
 // test/features/wallet/wallet_sync_test.dart
 import 'package:flutter_test/flutter_test.dart';
+import 'package:a1_recharge/core/constants/transaction_assets.dart';
 import 'package:a1_recharge/features/wallet/domain/models/wallet_balance.dart';
 import 'package:a1_recharge/features/wallet/domain/models/wallet_transaction.dart';
 
@@ -87,7 +88,7 @@ void main() {
       expect(txn.isDebit, isFalse);
       expect(txn.amountPaise, 1000);
       expect(txn.serviceType, 'admin_credit');
-      expect(txn.transactionTitle, 'ADMIN CREDIT');
+      expect(txn.transactionTitle, 'Admin Credit');
       expect(txn.paymentMethod, 'ADMIN');
       expect(txn.reason, 'Approved wallet adjustment');
       expect(txn.adminName, 'System Admin');
@@ -123,7 +124,7 @@ void main() {
       expect(txn.isDebit, isTrue);
       expect(txn.amountPaise, 500);
       expect(txn.serviceType, 'admin_debit');
-      expect(txn.transactionTitle, 'ADMIN DEBIT');
+      expect(txn.transactionTitle, 'Admin Debit');
       expect(txn.paymentMethod, 'ADMIN');
       expect(txn.reason, 'Penalty adjustment');
       expect(txn.adminName, 'Senior Admin');
@@ -231,6 +232,110 @@ void main() {
       expect(restored.amountPaise, 18407);
       expect(restored.closingBalancePaise, 1358);
       expect(restored.openingBalancePaise, 19765);
+    });
+
+    test('9. displayAmountPaise returns gross recharge amount (₹10.00) while preserving netDebitPaise (₹9.96)', () {
+      final json = {
+        'id': 'RCH_10_01',
+        'type': 'debit',
+        'serviceType': 'mobile_recharge',
+        'operatorName': 'Airtel',
+        'transactionTitle': 'Mobile Recharge',
+        'customerIdentifier': '9100562703',
+        'amount': 996, // Net Wallet Debit: ₹9.96
+        'amountPaise': 996,
+        'grossAmountPaise': 1000, // Actual Recharge Amount: ₹10.00
+        'netDebitPaise': 996,
+        'commission': 4, // Commission: ₹0.04
+        'commissionEarnedPaise': 4,
+        'status': 'success',
+        'createdAt': '2026-11-28T10:00:00.000Z',
+        'completedAt': '2026-11-28T10:00:02.000Z',
+        'paymentMethod': 'WALLET',
+        'referenceNumber': 'A1R_10_TEST',
+      };
+
+      final txn = WalletTransaction.fromJson(json);
+
+      expect(txn.displayAmountPaise, 1000); // Main UI amount: ₹10.00
+      expect(txn.grossAmountPaise, 1000);   // Recharge Amount: ₹10.00
+      expect(txn.commissionEarnedPaise, 4); // Commission: +₹0.04
+      expect(txn.netDebitPaise, 996);       // Net Wallet Debit: ₹9.96
+    });
+
+    test('10. TransactionAssets resolves distinct operator & service metadata without prefix guessing', () {
+      WalletTransaction makeTxn(String service, String operatorName) => WalletTransaction(
+            id: 'T_$service\_$operatorName',
+            status: TransactionStatus.success,
+            serviceType: service,
+            transactionTitle: service,
+            operatorName: operatorName,
+            customerIdentifier: '9100562703',
+            amountPaise: 1000,
+            commissionEarnedPaise: 0,
+            createdAt: DateTime.now(),
+            completedAt: DateTime.now(),
+            paymentMethod: 'WALLET',
+            referenceId: 'REF',
+          );
+
+      final airtel = TransactionAssets.resolve(makeTxn('mobile_recharge', 'Airtel'));
+      final jio = TransactionAssets.resolve(makeTxn('mobile_recharge', 'Jio'));
+      final vi = TransactionAssets.resolve(makeTxn('mobile_recharge', 'Vi'));
+      final bsnl = TransactionAssets.resolve(makeTxn('mobile_recharge', 'BSNL'));
+      final dth = TransactionAssets.resolve(makeTxn('dth', 'Tata Play'));
+      final elec = TransactionAssets.resolve(makeTxn('electricity', 'BESCOM'));
+      final adminCr = TransactionAssets.resolve(makeTxn('admin_credit', 'Admin'));
+      final topup = TransactionAssets.resolve(makeTxn('wallet_topup', 'UPI'));
+
+      expect(airtel.label, 'Airtel');
+      expect(airtel.logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795887698/airtellogo_zkdtst.jpg');
+      expect(jio.label, 'Jio');
+      expect(jio.logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795887697/jiologo_zjyrmz.jpg');
+      expect(vi.label, 'Vi');
+      expect(vi.logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795887697/vilogo_xljxmw.jpg');
+      expect(bsnl.label, 'BSNL');
+      expect(bsnl.logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795888563/bsnllogo_bsyasg.jpg');
+      expect(dth.label, 'Tata Play');
+      expect(dth.logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795892080/Tata_Sky_Satellite_Logo_rap0sk.png');
+      expect(TransactionAssets.resolve(makeTxn('dth', 'Dish TV')).logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795887697/dishtvlogojpg_knnvbu.jpg');
+      expect(TransactionAssets.resolve(makeTxn('dth', 'Sun Direct')).logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795887697/sundirectlogo_pprjm3.jpg');
+      expect(TransactionAssets.resolve(makeTxn('dth', 'Videocon D2H')).logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795887697/videoconlogojpg_c0yjws.jpg');
+      expect(elec.label, 'Electricity Bill');
+      expect(adminCr.label, 'Admin Credit');
+      expect(adminCr.logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795891828/admincredit_jte11n.png');
+      expect(TransactionAssets.resolve(makeTxn('admin_credit', 'Wallet Top-up')).logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795891828/admincredit_jte11n.png');
+      expect(topup.label, 'Wallet Top-up');
+
+      // Each operator/service has distinct fallback icon/color
+      expect(airtel.accentColor != jio.accentColor, isTrue);
+      expect(jio.accentColor != vi.accentColor, isTrue);
+      expect(elec.fallbackIcon != topup.fallbackIcon, isTrue);
+    });
+
+    test('11. Admin Credit uses human-readable displayRefId while preserving original referenceId', () {
+      final json = {
+        'id': 'ADM_TX_1',
+        'type': 'credit',
+        'serviceType': 'admin_credit',
+        'operatorName': 'Wallet Top-up',
+        'transactionTitle': 'Admin Credit',
+        'amount': 50000,
+        'status': 'success',
+        'createdAt': '2026-11-29T00:00:00.000Z',
+        'completedAt': '2026-11-29T00:00:00.000Z',
+        'paymentMethod': 'ADMIN',
+        'referenceNumber': '7819835a-6acf-4db3-ad11-889093912345',
+        'displayRefId': 'ACR-20261129-0001',
+        'description': 'Credited by Admin',
+      };
+
+      final txn = WalletTransaction.fromJson(json);
+
+      expect(txn.transactionTitle, 'Admin Credit');
+      expect(txn.operatorName, 'Wallet Top-up');
+      expect(txn.displayReferenceId, 'ACR-20261129-0001');
+      expect(txn.referenceId, '7819835a-6acf-4db3-ad11-889093912345');
     });
   });
 }

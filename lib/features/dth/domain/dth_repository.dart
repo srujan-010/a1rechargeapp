@@ -16,6 +16,7 @@ abstract class DthRepository {
     required int amountPaise,
     String? packId,
     String? mpin,
+    String? biometricAuthToken,
     String? paymentMode,
   });
 

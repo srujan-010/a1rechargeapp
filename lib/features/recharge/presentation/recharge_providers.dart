@@ -444,7 +444,11 @@ class RechargeFlowNotifier extends Notifier<RechargeState> {
   }
 
   // Action method to process the recharge
-  Future<RechargeReceipt> processRecharge({String? mpin, String paymentMode = 'wallet'}) async {
+  Future<RechargeReceipt> processRecharge({
+    String? mpin,
+    String? biometricAuthToken,
+    String paymentMode = 'wallet',
+  }) async {
     if (state.isProcessing) {
       throw const ValidationException(
         message: 'A recharge is currently being processed. Please wait.',
@@ -457,8 +461,8 @@ class RechargeFlowNotifier extends Notifier<RechargeState> {
       throw const ValidationException(message: 'Incomplete recharge details', code: 'INVALID_STATE');
     }
     
-    if (paymentMode == 'wallet' && mpin == null) {
-      throw const ValidationException(message: 'MPIN is required for wallet payments', code: 'INVALID_MPIN');
+    if (paymentMode == 'wallet' && mpin == null && biometricAuthToken == null) {
+      throw const ValidationException(message: 'MPIN or biometric authorization is required for wallet payments', code: 'INVALID_MPIN');
     }
 
     debugPrint('[FLOW] Processing State');
@@ -489,6 +493,7 @@ class RechargeFlowNotifier extends Notifier<RechargeState> {
         serviceType: serviceType,
         amountPaise: state.customAmountPaise!,
         mpin: mpin,
+        biometricAuthToken: biometricAuthToken,
         paymentMode: paymentMode,
         planId: state.selectedPlan?.id,
         planName: state.selectedPlan?.desc,

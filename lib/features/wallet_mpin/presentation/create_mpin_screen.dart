@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:pinput/pinput.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/constants/route_names.dart';
+import '../widgets/mpin_length_selector.dart';
 
 class CreateMpinScreen extends StatefulWidget {
   const CreateMpinScreen({super.key});
@@ -14,6 +15,7 @@ class CreateMpinScreen extends StatefulWidget {
 class _CreateMpinScreenState extends State<CreateMpinScreen> {
   final TextEditingController _pinController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
+  int _selectedLength = 6;
   String? _errorMessage;
 
   @override
@@ -23,27 +25,18 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
     super.dispose();
   }
 
-  String? _validateMpin(String mpin) {
-    if (mpin.length != 6) return 'Enter exactly 6 digits';
-    if (RegExp(r'^(\d)\1{5}$').hasMatch(mpin)) {
-      return 'Avoid repeated digits (e.g. 111111)';
-    }
-    
-    bool asc = true, desc = true;
-    for (int i = 1; i < mpin.length; i++) {
-      int curr = int.parse(mpin[i]);
-      int prev = int.parse(mpin[i-1]);
-      if (curr != prev + 1) asc = false;
-      if (curr != prev - 1) desc = false;
-    }
-    if (asc || desc) {
-      return 'Avoid sequential digits (e.g. 123456)';
-    }
-    return null;
+  void _onLengthChanged(int length) {
+    if (_selectedLength == length) return;
+    setState(() {
+      _selectedLength = length;
+      _errorMessage = null;
+      _pinController.clear();
+    });
+    _focusNode.requestFocus();
   }
 
   void _onCompleted(String pin) {
-    final error = _validateMpin(pin);
+    final error = validateWalletMpin(pin, _selectedLength);
     if (error != null) {
       setState(() {
         _errorMessage = error;
@@ -121,17 +114,23 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Create a 6-digit MPIN to securely authorize wallet payments.',
-                style: TextStyle(
-                  fontSize: 16,
+              Text(
+                'Create a $_selectedLength-digit MPIN to securely authorize wallet payments.',
+                style: const TextStyle(
+                  fontSize: 15,
                   color: AppColors.textSecondary,
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 48),
+              const SizedBox(height: 24),
+              MpinLengthSelector(
+                selectedLength: _selectedLength,
+                onChanged: _onLengthChanged,
+              ),
+              const SizedBox(height: 32),
               Pinput(
-                length: 6,
+                key: ValueKey('create_mpin_$_selectedLength'),
+                length: _selectedLength,
                 controller: _pinController,
                 focusNode: _focusNode,
                 defaultPinTheme: defaultPinTheme,
@@ -159,9 +158,11 @@ class _CreateMpinScreenState extends State<CreateMpinScreen> {
                 ),
               ],
               const Spacer(),
-              const Text(
-                'Note: Avoid simple sequences like 123456 or 111111.',
-                style: TextStyle(
+              Text(
+                _selectedLength == 4
+                    ? 'Note: Avoid simple sequences like 1234 or 1111.'
+                    : 'Note: Avoid simple sequences like 123456 or 111111.',
+                style: const TextStyle(
                   color: AppColors.textSecondary,
                   fontSize: 13,
                 ),

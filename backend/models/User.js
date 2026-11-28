@@ -111,6 +111,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: false,
     },
+    securityPinEnabled: {
+      type: Boolean,
+      default: true,
+    },
     securityPinCreatedAt: {
       type: Date,
     },
@@ -132,6 +136,23 @@ const userSchema = new mongoose.Schema(
     walletMpinHash: {
       type: String,
       required: false,
+    },
+    walletMpinLength: {
+      type: Number,
+      enum: [4, 6],
+      default: 6,
+    },
+    biometricPaymentEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    biometricDeviceId: {
+      type: String,
+      default: null,
+    },
+    biometricSecretHash: {
+      type: String,
+      default: null,
     },
     walletMpinCreatedAt: {
       type: Date,
@@ -337,8 +358,11 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     isTestAccount: this.isTestAccount === true,
     hasSecurityPin: !!this.securityPinHash,
     securityPinConfigured: !!this.securityPinHash,
+    securityPinEnabled: !!this.securityPinHash && this.securityPinEnabled !== false,
     hasWalletMpin: !!(this.walletMpinHash || this.mpinHash),
     walletMpinConfigured: !!(this.walletMpinHash || this.mpinHash),
+    walletMpinLength: this.walletMpinLength || 6,
+    biometricPaymentEnabled: !!this.biometricPaymentEnabled,
     hasMpin: !!(this.walletMpinHash || this.mpinHash),
     recentContacts: this.recentContacts || [],
     fcmToken: this.fcmToken,

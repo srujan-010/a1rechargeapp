@@ -1025,15 +1025,24 @@ const executeRecharge = async (req, res, next) => {
     // Step 4: AFTER payload validation
     console.log(`[${new Date().toISOString()}] [4] AFTER payload validation: PASS`);
 
-    // Wallet MPIN Validation (Required ONLY if paymentMode is wallet)
+    // Wallet MPIN or Biometric Payment Token Validation (Required ONLY if paymentMode is wallet)
     if (String(paymentMode || 'wallet').toLowerCase() === 'wallet') {
-      const inputMpin = req.body.walletMpin || mpin;
-      if (!inputMpin) {
-        return await handlePreCheckFailure("MPIN Validation", "Missing Wallet MPIN", 400);
-      }
-      const isMatch = await req.user.matchMpin(inputMpin);
-      if (!isMatch) {
-        return await handlePreCheckFailure("MPIN Validation", "Invalid Wallet MPIN", 400);
+      const biometricAuthToken = req.body.biometricAuthToken;
+      if (biometricAuthToken) {
+        const { verifyBiometricPaymentToken } = require('./walletMpinController');
+        const isBioValid = await verifyBiometricPaymentToken({ token: biometricAuthToken, userId });
+        if (!isBioValid) {
+          return await handlePreCheckFailure("Biometric Validation", "Invalid or expired biometric payment authorization. Please use Wallet MPIN.", 401);
+        }
+      } else {
+        const inputMpin = req.body.walletMpin || mpin;
+        if (!inputMpin) {
+          return await handlePreCheckFailure("MPIN Validation", "Missing Wallet MPIN", 400);
+        }
+        const isMatch = await req.user.matchMpin(inputMpin);
+        if (!isMatch) {
+          return await handlePreCheckFailure("MPIN Validation", "Invalid Wallet MPIN", 400);
+        }
       }
     }
 

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:pinput/pinput.dart';
 import '../../../core/theme/app_colors.dart';
 import '../providers/wallet_mpin_provider.dart';
+import '../widgets/mpin_length_selector.dart';
 
 class ResetMpinScreen extends ConsumerStatefulWidget {
   const ResetMpinScreen({super.key});
@@ -15,9 +16,16 @@ class ResetMpinScreen extends ConsumerStatefulWidget {
 class _ResetMpinScreenState extends ConsumerState<ResetMpinScreen> {
   final _newPinController = TextEditingController();
   final _confirmPinController = TextEditingController();
-  
+
+  late int _newMpinLength;
   String? _newPinError;
   String? _confirmPinError;
+
+  @override
+  void initState() {
+    super.initState();
+    _newMpinLength = ref.read(walletMpinProvider).walletMpinLength;
+  }
 
   @override
   void dispose() {
@@ -26,31 +34,31 @@ class _ResetMpinScreenState extends ConsumerState<ResetMpinScreen> {
     super.dispose();
   }
 
-  String? _validateMpin(String mpin) {
-    if (mpin.length != 6) return 'Enter exactly 6 digits';
-    if (RegExp(r'^(\d)\1{5}$').hasMatch(mpin)) return 'Avoid repeated digits';
-    bool asc = true, desc = true;
-    for (int i = 1; i < mpin.length; i++) {
-      int curr = int.parse(mpin[i]);
-      int prev = int.parse(mpin[i-1]);
-      if (curr != prev + 1) asc = false;
-      if (curr != prev - 1) desc = false;
-    }
-    if (asc || desc) return 'Avoid sequential digits';
-    return null;
+  void _onLengthChanged(int length) {
+    if (_newMpinLength == length) return;
+    setState(() {
+      _newMpinLength = length;
+      _newPinError = null;
+      _confirmPinError = null;
+      _newPinController.clear();
+      _confirmPinController.clear();
+    });
   }
 
   void _submit() async {
     setState(() {
-      _newPinError = _validateMpin(_newPinController.text);
-      _confirmPinError = _newPinController.text != _confirmPinController.text 
-          ? 'MPINs do not match' 
+      _newPinError = validateWalletMpin(_newPinController.text, _newMpinLength);
+      _confirmPinError = _newPinController.text != _confirmPinController.text
+          ? 'MPINs do not match'
           : null;
     });
 
     if (_newPinError != null || _confirmPinError != null) return;
 
-    final success = await ref.read(walletMpinProvider.notifier).resetMpin(_newPinController.text);
+    final success = await ref.read(walletMpinProvider.notifier).resetMpin(
+          _newPinController.text,
+          newMpinLength: _newMpinLength,
+        );
 
     if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -87,10 +95,20 @@ class _ResetMpinScreenState extends ConsumerState<ResetMpinScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Enter New MPIN', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              MpinLengthSelector(
+                title: 'Choose Your New Wallet MPIN Length',
+                selectedLength: _newMpinLength,
+                onChanged: _onLengthChanged,
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'Enter New MPIN ($_newMpinLength-Digit)',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
               const SizedBox(height: 12),
               Pinput(
-                length: 6,
+                key: ValueKey('reset_new_mpin_$_newMpinLength'),
+                length: _newMpinLength,
                 controller: _newPinController,
                 defaultPinTheme: defaultPinTheme,
                 obscureText: true,
@@ -101,12 +119,13 @@ class _ResetMpinScreenState extends ConsumerState<ResetMpinScreen> {
                   if (_newPinError != null) setState(() => _newPinError = null);
                 },
               ),
-              const SizedBox(height: 32),
-              
+              const SizedBox(height: 28),
+
               const Text('Confirm New MPIN', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 12),
               Pinput(
-                length: 6,
+                key: ValueKey('reset_confirm_mpin_$_newMpinLength'),
+                length: _newMpinLength,
                 controller: _confirmPinController,
                 defaultPinTheme: defaultPinTheme,
                 obscureText: true,

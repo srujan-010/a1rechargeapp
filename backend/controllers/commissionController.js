@@ -184,10 +184,16 @@ const getActiveSlabs = async (req, res, next) => {
     // Deduplicate & normalize slabs per service category and operator identifier
     const uniqueMap = new Map();
     for (const item of dbCommissions) {
-      const service = (item.serviceType || 'mobile').toLowerCase().trim();
+      let service = (item.serviceType || 'mobile').toLowerCase().trim();
       const code = (item.operatorCode || '').toUpperCase().trim();
       const name = (item.operatorName || '').trim();
-      const normName = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const lowerName = name.toLowerCase();
+      const normName = lowerName.replace(/[^a-z0-9]/g, '');
+
+      // Normalize legacy FASTag entries stored under 'mobile' into 'fastag'
+      if (lowerName.includes('fastag') || lowerName.includes('payments bank')) {
+        service = 'fastag';
+      }
 
       const opKey = code || normName;
       const compositeKey = `${service}_${opKey}`;

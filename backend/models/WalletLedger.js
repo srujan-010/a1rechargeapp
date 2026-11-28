@@ -54,6 +54,10 @@ const walletLedgerSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       required: true,
     },
+    displayRefId: {
+      type: String,
+      index: { sparse: true },
+    },
     remark: {
       type: String,
       default: null,

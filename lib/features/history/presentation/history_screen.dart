@@ -11,6 +11,7 @@ import '../../../core/theme/app_text_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/loading_skeleton.dart';
+import '../../../core/widgets/transaction_logo_badge.dart';
 import '../../../core/services/local_cache_service.dart';
 import '../../../core/providers/core_providers.dart';
 import '../../../core/utils/logger.dart';
@@ -480,7 +481,7 @@ class _AnalyticsSummary extends StatelessWidget {
 
       // 1. Recharges volume: sum of successful recharge amounts
       if (txn.category == TransactionCategory.recharge) {
-        rechargeVol += txn.amountPaise;
+        rechargeVol += txn.displayAmountPaise;
       }
 
       // 2. Commission volume: sum of commission earned on recharges + explicit commission credits
@@ -524,10 +525,13 @@ class _AnalyticsSummary extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _SummaryStat(label: 'Transactions', value: totalCount.toString()),
-              _SummaryStat(label: 'Recharges', value: CurrencyFormatter.fromPaise(rechargeVol)),
-              _SummaryStat(label: 'Commission', value: CurrencyFormatter.fromPaise(commissionVol), valueColor: AppColors.success),
-              _SummaryStat(label: 'Wallet Top-up', value: CurrencyFormatter.fromPaise(topupVol)),
+              Expanded(child: _SummaryStat(label: 'Transactions', value: totalCount.toString())),
+              const SizedBox(width: 6),
+              Expanded(child: _SummaryStat(label: 'Recharges', value: CurrencyFormatter.fromPaise(rechargeVol))),
+              const SizedBox(width: 6),
+              Expanded(child: _SummaryStat(label: 'Commission', value: CurrencyFormatter.fromPaise(commissionVol), valueColor: AppColors.success)),
+              const SizedBox(width: 6),
+              Expanded(child: _SummaryStat(label: 'Wallet Top-up', value: CurrencyFormatter.fromPaise(topupVol))),
             ],
           ),
         ],
@@ -622,50 +626,9 @@ class _PremiumFilterChip extends StatelessWidget {
 class _PremiumHistoryTile extends StatelessWidget {
   const _PremiumHistoryTile({super.key, required this.txn});
   final WalletTransaction txn;
-
-  Color get _iconColor {
-    if (txn.status == TransactionStatus.failed || txn.status == TransactionStatus.reversed) {
-      return const Color(0xFFDC2626); // Red
-    }
-    if (txn.status == TransactionStatus.pending) {
-      return const Color(0xFFF59E0B); // Orange
-    }
-    
-    final title = txn.transactionTitle.toLowerCase();
-    if (title.contains('commission')) return const Color(0xFF10B981); // Green
-    if (title.contains('wallet')) return const Color(0xFF8B5CF6); // Purple
-    if (title.contains('electricity')) return const Color(0xFFEAB308); // Yellow/Amber
-    if (title.contains('water')) return const Color(0xFF0EA5E9); // Light Blue
-    if (title.contains('gas')) return const Color(0xFFF97316); // Orange
-    if (title.contains('fastag')) return const Color(0xFF00838F); // Teal
-    if (title.contains('broadband')) return const Color(0xFF6366F1); // Indigo
-    if (title.contains('dth')) return const Color(0xFFF43F5E); // Rose
-    if (title.contains('mobile')) return const Color(0xFF3B82F6); // Blue
-    if (txn.isCredit) return const Color(0xFF10B981); // Default Credit
-    
-    return const Color(0xFF3B82F6); // Default Blue
-  }
-
-  IconData get _iconData {
-    if (txn.status == TransactionStatus.failed || txn.status == TransactionStatus.reversed) return Icons.error_outline;
-    
-    final title = txn.transactionTitle.toLowerCase();
-    if (title.contains('commission')) return Icons.redeem; // 💰 Commission
-    if (title.contains('wallet')) return Icons.account_balance_wallet; // 💳 Wallet
-    if (title.contains('electricity')) return Icons.bolt; // ⚡ Electricity
-    if (title.contains('water')) return Icons.water_drop; // 💧 Water
-    if (title.contains('gas')) return Icons.local_fire_department; // 🔥 Gas
-    if (title.contains('fastag')) return Icons.directions_car; // 🚗 FASTag
-    if (title.contains('broadband')) return Icons.wifi; // 🌐 Broadband
-    if (title.contains('dth')) return Icons.tv; // 📺 DTH
-    if (title.contains('mobile')) return Icons.phone_android; // 📱 Mobile
-    if (txn.isCredit) return Icons.arrow_downward; // Default Credit
-    
-    return Icons.receipt_long;
-  }
   
   String get _amountStr {
-    final amount = CurrencyFormatter.fromPaise(txn.amountPaise);
+    final amount = CurrencyFormatter.fromPaise(txn.displayAmountPaise);
     if (txn.isCredit) return '+$amount';
     return '-$amount'; 
   }
@@ -674,6 +637,7 @@ class _PremiumHistoryTile extends StatelessWidget {
     if (txn.status == TransactionStatus.failed || txn.status == TransactionStatus.reversed) {
       return const Color(0xFF64748B); // Grey out failed amounts
     }
+    if (txn.serviceType == 'admin_debit') return const Color(0xFFDC2626); // Red for Admin Debit
     if (txn.isCredit) return const Color(0xFF10B981); // Green
     return const Color(0xFF0F172A); // Dark for debits
   }
@@ -723,24 +687,13 @@ class _PremiumHistoryTile extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Left: Icon
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _iconColor.withValues(alpha: 0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Hero(
-                        tag: 'txn_icon_${txn.id}',
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: Icon(
-                            _iconData,
-                            size: 22,
-                            color: _iconColor,
-                          ),
-                        ),
+                    // Left: Operator / Service Logo Badge
+                    Hero(
+                      tag: 'txn_icon_${txn.id}',
+                      child: TransactionLogoBadge(
+                        transaction: txn,
+                        size: 46,
+                        borderRadius: 14,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -761,7 +714,21 @@ class _PremiumHistoryTile extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 4),
-                          if (txn.operatorName.isNotEmpty) ...[
+                          if (txn.serviceType == 'admin_credit' || txn.serviceType == 'admin_debit') ...[
+                            Text(
+                              txn.serviceType == 'admin_credit'
+                                  ? 'Wallet Top-up · Credited by Admin'
+                                  : 'Wallet Adjustment · Debited by Admin',
+                              style: const TextStyle(
+                                color: Color(0xFF475569),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 2),
+                          ] else if (txn.operatorName.isNotEmpty) ...[
                             Text(
                               txn.operatorName,
                               style: const TextStyle(
@@ -769,6 +736,8 @@ class _PremiumHistoryTile extends StatelessWidget {
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 2),
                           ],
@@ -872,7 +841,7 @@ class _PremiumHistoryTile extends StatelessWidget {
                 ),
                 
                 // Bottom: Reference inline row
-                if (txn.referenceId.isNotEmpty) ...[
+                if (txn.displayReferenceId.isNotEmpty) ...[
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Divider(height: 1, color: Color(0xFFF1F5F9)),
@@ -887,27 +856,36 @@ class _PremiumHistoryTile extends StatelessWidget {
                           fontSize: 12,
                         ),
                       ),
-                      Row(
-                        children: [
-                          Text(
-                            txn.referenceId,
-                            style: const TextStyle(
-                              color: Color(0xFF475569),
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                txn.displayReferenceId,
+                                style: const TextStyle(
+                                  color: Color(0xFF475569),
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.right,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          InkWell(
-                            onTap: () {
-                              Clipboard.setData(ClipboardData(text: txn.referenceId));
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Reference copied to clipboard')),
-                              );
-                            },
-                            child: const Icon(Icons.copy, size: 14, color: Color(0xFF3B82F6)),
-                          ),
-                        ],
+                            const SizedBox(width: 8),
+                            InkWell(
+                              onTap: () {
+                                Clipboard.setData(ClipboardData(text: txn.displayReferenceId));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Reference copied to clipboard')),
+                                );
+                              },
+                              child: const Icon(Icons.copy, size: 14, color: Color(0xFF3B82F6)),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),

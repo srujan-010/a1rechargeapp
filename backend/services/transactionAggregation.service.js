@@ -1,6 +1,7 @@
 const Transaction = require('../models/Transaction');
 const RechargeTransaction = require('../models/RechargeTransaction');
 const WalletLedger = require('../models/WalletLedger');
+const { buildFallbackReadableRef } = require('./referenceGenerator.service');
 
 /**
  * Normalizes title for transaction based on service and operator
@@ -10,8 +11,8 @@ const getTransactionTitle = (serviceType, operatorName) => {
   if (s === 'mobile_recharge' || s === 'mobile') return 'Mobile Recharge';
   if (s === 'dth') return 'DTH Recharge';
   if (s === 'wallet_topup') return 'Wallet Top-up';
-  if (s === 'admin_credit') return 'ADMIN CREDIT';
-  if (s === 'admin_debit') return 'ADMIN DEBIT';
+  if (s === 'admin_credit') return 'Admin Credit';
+  if (s === 'admin_debit') return 'Admin Debit';
   if (s === 'commission') return 'Commission Credit';
   if (s === 'refund') return 'Refund';
   if (s === 'dmt') return 'Money Transfer (DMT)';
@@ -334,12 +335,37 @@ const aggregateCustomerFacingTransactions = async ({ userId, type, days, page = 
       consumedLedgerIds.add(String(linkedLedger._id));
     }
 
-    const sType = t.serviceType || t.service || 'unknown';
-    const isCred = t.type === 'credit' || sType === 'wallet_topup' || sType === 'commission' || sType === 'admin_credit';
+    const rawService = String(t.serviceType || t.service || 'unknown').toLowerCase().trim();
+    const isCred = t.type === 'credit' || rawService === 'wallet_topup' || rawService === 'commission' || rawService === 'admin_credit';
+    const ledgerRefType = linkedLedger ? String(linkedLedger.referenceType || '').toUpperCase() : '';
+    const isAdminByMetadata =
+      rawService === 'admin_credit' ||
+      rawService === 'admin_debit' ||
+      rawService === 'admin_wallet_credit' ||
+      rawService === 'admin_wallet_debit' ||
+      rawService === 'manual_credit' ||
+      rawService === 'manual_debit' ||
+      t.adminId != null ||
+      String(t.paymentMethod || '').toUpperCase() === 'ADMIN' ||
+      ledgerRefType === 'ADMIN_CREDIT' ||
+      ledgerRefType === 'ADMIN_DEBIT' ||
+      ledgerRefType === 'MANUAL';
+
+    const sType = isAdminByMetadata
+      ? (isCred ? 'admin_credit' : 'admin_debit')
+      : rawService;
     const isAdminTx = sType === 'admin_credit' || sType === 'admin_debit';
-    const opName = t.operatorName || (isAdminTx ? 'Admin' : (t.operatorId ? t.operatorId : 'Operator'));
-    const title = sType === 'admin_debit' ? 'ADMIN DEBIT' : (sType === 'admin_credit' ? 'ADMIN CREDIT' : getTransactionTitle(sType, opName));
+
+    const opName = isAdminTx
+      ? (sType === 'admin_credit' ? 'Wallet Top-up' : 'Wallet Adjustment')
+      : (t.operatorName || (t.operatorId ? t.operatorId : 'Operator'));
+    const title = sType === 'admin_debit'
+      ? 'Admin Debit'
+      : (sType === 'admin_credit' ? 'Admin Credit' : getTransactionTitle(sType, opName));
     const payMethod = isAdminTx ? 'ADMIN' : (t.paymentMethod || 'wallet');
+    const displayRefId = isAdminTx
+      ? (t.displayRefId || linkedLedger?.displayRefId || buildFallbackReadableRef(sType, t.createdAt, t._id))
+      : null;
 
     const amountPaise = t.amountPaise || Math.round((t.amount || 0) * 100);
     const commissionPaise = t.commissionEarnedPaise || Math.round((t.commission || 0) * 100);
@@ -369,6 +395,7 @@ const aggregateCustomerFacingTransactions = async ({ userId, type, days, page = 
       completedAt: ((t.updatedAt || t.createdAt) instanceof Date ? (t.updatedAt || t.createdAt) : new Date(t.updatedAt || t.createdAt)).toISOString(),
       updatedAt: (t.updatedAt instanceof Date ? t.updatedAt : new Date(t.updatedAt || t.createdAt)).toISOString(),
       paymentMethod: payMethod,
+      displayRefId,
       referenceNumber: refNo,
       referenceId: refNo,
       clientOrderId: refNo,
@@ -376,8 +403,10 @@ const aggregateCustomerFacingTransactions = async ({ userId, type, days, page = 
       providerTransactionId: t.providerTransactionId || t.apiReference || null,
       failureReason: t.failureReason || null,
       providerMessage: t.providerMessage || null,
-      description: t.description || t.reason || 'Transaction',
-      reason: t.reason || t.description || null,
+      description: isAdminTx
+        ? (t.description || t.reason || (sType === 'admin_credit' ? 'Credited by Admin' : 'Debited by Admin'))
+        : (t.description || t.reason || 'Transaction'),
+      reason: t.reason || t.description || (isAdminTx ? (sType === 'admin_credit' ? 'Credited by Admin' : 'Debited by Admin') : null),
       adminId: t.adminId || null,
       adminName: t.adminName || (isAdminTx ? 'System Admin' : null),
       performedBy: t.adminName || (isAdminTx ? 'System Admin' : null),
@@ -415,9 +444,14 @@ const aggregateCustomerFacingTransactions = async ({ userId, type, days, page = 
 
     const refStr = String(l.referenceId || '');
     const isAdminTx = serviceType === 'admin_credit' || serviceType === 'admin_debit';
-    const title = serviceType === 'admin_debit' ? 'ADMIN DEBIT' : (serviceType === 'admin_credit' ? 'ADMIN CREDIT' : getTransactionTitle(serviceType, 'System'));
-    const opName = isAdminTx ? 'Admin' : (serviceType === 'wallet_topup' ? 'UPI' : 'System');
+    const title = serviceType === 'admin_debit' ? 'Admin Debit' : (serviceType === 'admin_credit' ? 'Admin Credit' : getTransactionTitle(serviceType, 'System'));
+    const opName = isAdminTx
+      ? (serviceType === 'admin_credit' ? 'Wallet Top-up' : 'Wallet Adjustment')
+      : (serviceType === 'wallet_topup' ? 'UPI' : 'System');
     const payMethod = isAdminTx ? 'ADMIN' : (l.referenceType === 'RAZORPAY_WALLET_CREDIT' ? 'razorpay' : 'wallet');
+    const displayRefId = isAdminTx
+      ? (l.displayRefId || buildFallbackReadableRef(serviceType, l.createdAt, l._id))
+      : null;
 
     const amountPaise = l.amountPaise != null ? Math.round(l.amountPaise) : Math.round((l.amount || 0) * 100);
     const closingBal = l.balanceAfterPaise != null ? Math.round(l.balanceAfterPaise) : null;
@@ -446,6 +480,7 @@ const aggregateCustomerFacingTransactions = async ({ userId, type, days, page = 
       completedAt: (l.createdAt instanceof Date ? l.createdAt : new Date(l.createdAt)).toISOString(),
       updatedAt: (l.updatedAt instanceof Date ? l.updatedAt : new Date(l.updatedAt || l.createdAt)).toISOString(),
       paymentMethod: payMethod,
+      displayRefId,
       referenceNumber: refStr,
       referenceId: refStr,
       clientOrderId: refStr,
@@ -453,8 +488,8 @@ const aggregateCustomerFacingTransactions = async ({ userId, type, days, page = 
       providerTransactionId: refStr,
       failureReason: null,
       providerMessage: null,
-      description: l.description || l.remark || 'Wallet Transaction',
-      reason: l.remark || l.description || null,
+      description: l.description || l.remark || (isAdminTx ? (serviceType === 'admin_credit' ? 'Credited by Admin' : 'Debited by Admin') : 'Wallet Transaction'),
+      reason: l.remark || l.description || (isAdminTx ? (serviceType === 'admin_credit' ? 'Credited by Admin' : 'Debited by Admin') : null),
       adminId: l.adminId || null,
       adminName: isAdminTx ? 'System Admin' : null,
       performedBy: isAdminTx ? 'System Admin' : null,

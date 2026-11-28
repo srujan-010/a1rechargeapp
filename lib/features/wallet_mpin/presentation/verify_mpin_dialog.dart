@@ -7,17 +7,37 @@ import '../providers/wallet_mpin_provider.dart';
 
 class VerifyMpinDialog extends ConsumerStatefulWidget {
   final String amount;
-  
-  const VerifyMpinDialog({super.key, required this.amount});
+  final String title;
+  final String? subtitle;
+  final bool verifyWithServer;
 
-  static Future<String?> show(BuildContext context, {required String amount}) async {
+  const VerifyMpinDialog({
+    super.key,
+    required this.amount,
+    this.title = 'Enter Wallet MPIN',
+    this.subtitle,
+    this.verifyWithServer = true,
+  });
+
+  static Future<String?> show(
+    BuildContext context, {
+    required String amount,
+    String title = 'Enter Wallet MPIN',
+    String? subtitle,
+    bool verifyWithServer = true,
+  }) async {
     final result = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: VerifyMpinDialog(amount: amount),
+        child: VerifyMpinDialog(
+          amount: amount,
+          title: title,
+          subtitle: subtitle,
+          verifyWithServer: verifyWithServer,
+        ),
       ),
     );
     return result;
@@ -47,6 +67,10 @@ class _VerifyMpinDialogState extends ConsumerState<VerifyMpinDialog> {
   }
 
   void _onCompleted(String pin) async {
+    if (!widget.verifyWithServer) {
+      if (mounted) context.pop(pin);
+      return;
+    }
     final success = await ref.read(walletMpinProvider.notifier).verifyMpin(pin);
     if (success && mounted) {
       context.pop(pin); // Return pin on success
@@ -82,21 +106,22 @@ class _VerifyMpinDialogState extends ConsumerState<VerifyMpinDialog> {
         children: [
           const Icon(Icons.lock_outline_rounded, size: 48, color: AppColors.primaryBlue),
           const SizedBox(height: 16),
-          const Text(
-            'Enter Wallet MPIN',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          Text(
+            widget.title,
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           Text(
-            'To authorize payment of ₹${widget.amount}',
+            widget.subtitle ?? 'To authorize payment of ₹${widget.amount}',
             style: const TextStyle(fontSize: 16, color: AppColors.textSecondary),
+            textAlign: TextAlign.center,
           ),
           const SizedBox(height: 32),
           if (state.isLoading)
             const CircularProgressIndicator()
           else
             Pinput(
-              length: 6,
+              length: state.walletMpinLength,
               controller: _pinController,
               focusNode: _focusNode,
               defaultPinTheme: defaultPinTheme,

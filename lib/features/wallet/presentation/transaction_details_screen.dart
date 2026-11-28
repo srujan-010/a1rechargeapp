@@ -10,6 +10,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/transaction_logo_badge.dart';
 import '../domain/models/wallet_transaction.dart';
 import '../../dashboard/presentation/dashboard_providers.dart';
 import '../../history/presentation/history_providers.dart';
@@ -129,7 +130,7 @@ serviceType: ${txn.serviceType}
     final String grossStr = CurrencyFormatter.fromPaise(grossPaise);
     final String commissionStr = CurrencyFormatter.fromPaise(commissionPaise);
     final String netDebitStr = CurrencyFormatter.fromPaise(netDebitPaise);
-    final String amountStr = isRecharge && isWalletPayment ? netDebitStr : CurrencyFormatter.fromPaise(txn.amountPaise);
+    final String amountStr = isRecharge ? grossStr : CurrencyFormatter.fromPaise(txn.displayAmountPaise);
     final String readableServiceType = _formatServiceType(txn.serviceType);
 
     final String balanceAfterStr = isWalletPayment
@@ -163,18 +164,10 @@ serviceType: ${txn.serviceType}
                 children: [
                   Hero(
                     tag: 'txn_icon_${txn.id}',
-                    child: Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        color: _getIconColor(txn).withValues(alpha: 0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        _getIcon(txn),
-                        color: _getIconColor(txn),
-                        size: 32,
-                      ),
+                    child: TransactionLogoBadge(
+                      transaction: txn,
+                      size: 68,
+                      borderRadius: 20,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -367,7 +360,13 @@ serviceType: ${txn.serviceType}
                     const Divider(height: 1, color: Color(0xFFF1F5F9)),
                   ],
 
-                  _DetailRow(label: 'Internal Order ID', value: txn.referenceId.isNotEmpty ? txn.referenceId : txn.id),
+                  _DetailRow(
+                    label: 'Transaction / Order ID',
+                    value: txn.displayReferenceId.isNotEmpty ? txn.displayReferenceId : txn.id,
+                    isBold: true,
+                  ),
+                  if (txn.referenceId.isNotEmpty && txn.referenceId != txn.displayReferenceId)
+                    _DetailRow(label: 'Original Reference', value: txn.referenceId),
                   if (txn.apiReference != null && txn.apiReference!.isNotEmpty)
                     _DetailRow(label: 'Provider Transaction ID', value: txn.apiReference!, isBold: true),
                   _DetailRow(

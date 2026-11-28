@@ -158,6 +158,9 @@ describe('Customer-Facing Transaction History Aggregation & Deduplication Audit'
     expect(card.transactionTitle).toBe('Mobile Recharge');
     expect(card.customerIdentifier).toBe('9100562703');
     expect(card.status).toBe('success');
+    // Original A1Topup orderId reference must remain untouched (no custom RCH- ref)
+    expect(card.referenceNumber).toBe(orderId);
+    expect(card.displayRefId).toBeUndefined();
 
     // Assert authoritative historical wallet balance snapshots
     expect(card.closingBalancePaise).toBe(debitLedger.balanceAfterPaise);
@@ -247,14 +250,17 @@ describe('Customer-Facing Transaction History Aggregation & Deduplication Audit'
     expect(creditCard).toBeDefined();
     expect(creditCard.type).toBe('credit');
     expect(creditCard.amount).toBe(1000);
-    expect(creditCard.transactionTitle).toBe('ADMIN CREDIT');
+    expect(creditCard.transactionTitle).toBe('Admin Credit');
+    expect(creditCard.operatorName).toBe('Wallet Top-up');
+    expect(creditCard.displayRefId).toMatch(/^ACR-\d{8}-\d{4}$/);
     expect(creditCard.reason).toBe('Dispute refund adjustment');
 
     const debitCard = statementData.data.find(i => i.referenceNumber === debitRef);
     expect(debitCard).toBeDefined();
     expect(debitCard.type).toBe('debit');
     expect(debitCard.amount).toBe(500);
-    expect(debitCard.transactionTitle).toBe('ADMIN DEBIT');
+    expect(debitCard.transactionTitle).toBe('Admin Debit');
+    expect(debitCard.displayRefId).toMatch(/^ADB-\d{8}-\d{4}$/);
     expect(debitCard.reason).toBe('Recovery adjustment');
   });
 
@@ -337,5 +343,22 @@ describe('Customer-Facing Transaction History Aggregation & Deduplication Audit'
     // Ensure the hold release ledger entry is NOT shown as a separate card
     const holdReleaseCards = statementData.data.filter(i => i.description && i.description.includes(`Hold release for ${failOrderId}`));
     expect(holdReleaseCards.length).toBe(0);
+  });
+
+  test('6. Concurrent generateReadableRef calls produce strictly unique sequential IDs', async () => {
+    const { generateReadableRef } = require('../services/referenceGenerator.service');
+    const results = await Promise.all([
+      generateReadableRef('ACR'),
+      generateReadableRef('ACR'),
+      generateReadableRef('ACR'),
+      generateReadableRef('ACR'),
+      generateReadableRef('ACR'),
+    ]);
+
+    const unique = new Set(results);
+    expect(unique.size).toBe(5);
+    for (const ref of results) {
+      expect(ref).toMatch(/^ACR-\d{8}-\d{4}$/);
+    }
   });
 });

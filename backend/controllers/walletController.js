@@ -46,16 +46,23 @@ const getTransactionTitle = (serviceType, operatorName) => {
 // @access  Private
 const getBalance = async (req, res, next) => {
   try {
-    let wallet = await Wallet.findOne({ userId: req.user._id });
+    let wallet = await Wallet.findOne({ userId: req.user._id })
+      .select('balancePaise onHoldPaise currency')
+      .lean();
     
     if (!wallet) {
       console.log(`[WALLET] Initializing new wallet for user: ${req.user._id}`);
-      wallet = await Wallet.create({
+      const created = await Wallet.create({
         userId: req.user._id,
         balancePaise: 0,
         onHoldPaise: 0,
         currency: 'INR',
       });
+      wallet = {
+        balancePaise: created.balancePaise,
+        onHoldPaise: created.onHoldPaise,
+        currency: created.currency,
+      };
     }
 
     const walletBalancePaise = Math.round(wallet.balancePaise || 0);

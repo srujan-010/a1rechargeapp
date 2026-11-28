@@ -12,6 +12,9 @@ abstract final class _Keys {
   static const String securityPinEnabled = 'security_pin_enabled';
   static const String walletMpinHash = 'wallet_mpin_hash';
   static const String biometricEnabled = 'biometric_enabled';
+  static const String biometricPaymentEnabled = 'biometric_payment_enabled';
+  static const String biometricPaymentDeviceId = 'biometric_payment_device_id';
+  static const String biometricPaymentSecret = 'biometric_payment_secret';
   static const String retailerId = 'retailer_id';
   static const String fcmToken = 'fcm_token';
 }
@@ -182,6 +185,46 @@ class SecureStorageService {
   Future<bool> isBiometricEnabled() async {
     final raw = await _read(_Keys.biometricEnabled);
     return raw == 'true';
+  }
+
+  // ─── Biometric Wallet Payment Credentials (Separate from App Lock) ─
+  Future<void> saveBiometricPaymentCredentials({
+    required String deviceId,
+    required String biometricSecret,
+  }) async {
+    await Future.wait([
+      _write(_Keys.biometricPaymentEnabled, 'true'),
+      _write(_Keys.biometricPaymentDeviceId, deviceId),
+      _write(_Keys.biometricPaymentSecret, biometricSecret),
+    ]);
+  }
+
+  Future<({String deviceId, String biometricSecret})?>
+      getBiometricPaymentCredentials() async {
+    final results = await Future.wait([
+      _read(_Keys.biometricPaymentEnabled),
+      _read(_Keys.biometricPaymentDeviceId),
+      _read(_Keys.biometricPaymentSecret),
+    ]);
+    final enabled = results[0] == 'true';
+    final deviceId = results[1];
+    final secret = results[2];
+    if (!enabled ||
+        deviceId == null ||
+        deviceId.isEmpty ||
+        secret == null ||
+        secret.isEmpty) {
+      return null;
+    }
+    return (deviceId: deviceId, biometricSecret: secret);
+  }
+
+  Future<void> clearBiometricPaymentCredentials() async {
+    await Future.wait([
+      _write(_Keys.biometricPaymentEnabled, 'false'),
+      _delete(_Keys.biometricPaymentDeviceId),
+      _delete(_Keys.biometricPaymentSecret),
+    ]);
   }
 
   // ─── Retailer ID (for quick access without full profile load) ─────

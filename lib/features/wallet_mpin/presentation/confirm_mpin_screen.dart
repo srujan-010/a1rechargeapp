@@ -41,7 +41,10 @@ class _ConfirmMpinScreenState extends ConsumerState<ConfirmMpinScreen> {
 
     setState(() => _errorMessage = null);
 
-    final success = await ref.read(walletMpinProvider.notifier).createMpin(pin);
+    final success = await ref.read(walletMpinProvider.notifier).createMpin(
+          pin,
+          mpinLength: widget.originalMpin.length,
+        );
     if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Wallet MPIN created successfully!')),
@@ -115,9 +118,9 @@ class _ConfirmMpinScreenState extends ConsumerState<ConfirmMpinScreen> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Please enter your 6-digit MPIN again to confirm.',
-                style: TextStyle(
+              Text(
+                'Please enter your ${widget.originalMpin.length}-digit MPIN again to confirm.',
+                style: const TextStyle(
                   fontSize: 16,
                   color: AppColors.textSecondary,
                 ),
@@ -128,7 +131,7 @@ class _ConfirmMpinScreenState extends ConsumerState<ConfirmMpinScreen> {
                 const CircularProgressIndicator()
               else
                 Pinput(
-                  length: 6,
+                  length: widget.originalMpin.length,
                   controller: _pinController,
                   focusNode: _focusNode,
                   defaultPinTheme: defaultPinTheme,

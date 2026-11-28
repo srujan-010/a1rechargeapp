@@ -144,6 +144,7 @@ class SessionUser {
   final String? avatarUrl;
   final bool hasMpin;
   final bool hasSecurityPin;
+  final bool securityPinEnabled;
   final bool hasWalletMpin;
   final bool isVerified;
   final bool isOnboarded;
@@ -179,6 +180,7 @@ class SessionUser {
     this.avatarUrl,
     required this.hasMpin,
     this.hasSecurityPin = false,
+    this.securityPinEnabled = false,
     this.hasWalletMpin = false,
     required this.isVerified,
     required this.isOnboarded,
@@ -217,6 +219,7 @@ class SessionUser {
 
     final bool mpinFlag = json['hasWalletMpin'] == true || json['walletMpinConfigured'] == true || json['hasMpin'] == true || json['has_mpin'] == true;
     final bool secPinFlag = json['hasSecurityPin'] == true || json['securityPinConfigured'] == true;
+    final bool secPinEnabledFlag = secPinFlag && (json['securityPinEnabled'] != false);
 
     final user = SessionUser(
       id: extractedId,
@@ -231,6 +234,7 @@ class SessionUser {
       avatarUrl: extractedAvatar,
       hasMpin: mpinFlag,
       hasSecurityPin: secPinFlag,
+      securityPinEnabled: secPinEnabledFlag,
       hasWalletMpin: mpinFlag,
       isVerified: json['isVerified'] == true || json['is_verified'] == true,
       isOnboarded: json['isOnboarded'] == true || json['is_onboarded'] == true,
