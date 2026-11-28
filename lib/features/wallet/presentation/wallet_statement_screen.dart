@@ -9,7 +9,9 @@ import '../../../core/theme/app_text_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/logger.dart';
 import '../../../core/widgets/loading_skeleton.dart';
+import '../../../core/providers/core_providers.dart';
 import '../../dashboard/presentation/dashboard_providers.dart';
+import '../../history/presentation/history_providers.dart';
 import '../domain/models/wallet_transaction.dart';
 import '../domain/models/wallet_balance.dart';
 
@@ -153,6 +155,12 @@ class _WalletStatementScreenState extends ConsumerState<WalletStatementScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(historyTransactionsProvider, (prev, next) {
+      if (mounted) {
+        _fetchStatement(isRefresh: true);
+      }
+    });
+
     final balanceAsync = ref.watch(walletBalanceProvider);
 
     return Scaffold(
@@ -175,7 +183,7 @@ class _WalletStatementScreenState extends ConsumerState<WalletStatementScreen> {
       ),
       body: RefreshIndicator(
         onRefresh: () async {
-          ref.invalidate(walletBalanceProvider);
+          await ref.read(walletSyncManagerProvider).syncAuthoritativeData();
           await _fetchStatement(isRefresh: true);
         },
         color: AppColors.primaryBlue,
@@ -352,9 +360,13 @@ class _WalletStatementScreenState extends ConsumerState<WalletStatementScreen> {
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
                       if (index < _transactions.length) {
+                        final txnItem = _transactions[index];
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 10),
-                          child: _TransactionCard(transaction: _transactions[index]),
+                          child: _TransactionCard(
+                            key: ValueKey(txnItem.id.isNotEmpty ? txnItem.id : txnItem.referenceId),
+                            transaction: txnItem,
+                          ),
                         );
                       } else {
                         return Padding(
@@ -604,7 +616,7 @@ class _PeriodDropdown extends StatelessWidget {
 // ─── Transaction Item Card Widget ──────────────────────────────────────────────
 
 class _TransactionCard extends StatelessWidget {
-  const _TransactionCard({required this.transaction});
+  const _TransactionCard({super.key, required this.transaction});
 
   final WalletTransaction transaction;
 

@@ -73,6 +73,18 @@ class HistoryTransactionsNotifier extends AsyncNotifier<List<WalletTransaction>>
     ref.invalidateSelf();
     await future;
   }
+
+  /// Authoritatively refreshes transaction statement from backend MongoDB database.
+  Future<List<WalletTransaction>> syncAuthoritative({bool clearCache = true}) async {
+    if (clearCache) {
+      LocalCacheService.instance.delete(
+        LocalCacheService.instance.historyBox,
+        'cached_statement',
+      );
+    }
+    ref.invalidateSelf();
+    return await future;
+  }
 }
 
 final historyTransactionsProvider = AsyncNotifierProvider<HistoryTransactionsNotifier, List<WalletTransaction>>(

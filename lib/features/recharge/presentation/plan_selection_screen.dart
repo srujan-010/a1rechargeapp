@@ -3,8 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_theme.dart';
-import '../../../core/utils/currency_formatter.dart';
-import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/empty_state_widget.dart';
 import '../../../core/widgets/loading_skeleton.dart';
 import '../../../models/mobile_plan.dart';
@@ -47,7 +45,9 @@ class _PlanSelectionScreenState extends ConsumerState<PlanSelectionScreen> {
       );
     }
 
-    final providerParam = (operatorId: state.operator!.shortCode ?? state.operator!.id, circle: state.circle!.code ?? state.circle!.id, serviceType: state.operator!.type.name);
+    final opCode = (state.operator!.shortCode != null && state.operator!.shortCode!.isNotEmpty) ? state.operator!.shortCode! : state.operator!.id;
+    final circleCode = state.circle!.code.isNotEmpty ? state.circle!.code : state.circle!.id;
+    final providerParam = (operatorId: opCode, circle: circleCode, serviceType: state.operator!.type.name);
     final plansAsync = ref.watch(plansProvider(providerParam));
 
     return Scaffold(
@@ -59,21 +59,22 @@ class _PlanSelectionScreenState extends ConsumerState<PlanSelectionScreen> {
           onPressed: () => AppNavigation.pop(context, fallbackRoute: RouteNames.mobileRecharge),
         ),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(100),
+          preferredSize: const Size.fromHeight(90),
           child: Container(
-            color: AppColors.surfaceVariant,
+            color: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.pagePadding, vertical: AppSpacing.sm),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.location_on_outlined, size: 16, color: AppColors.textSecondary),
+                    const Icon(Icons.location_on_outlined, size: 16, color: AppColors.primaryBlue),
                     const SizedBox(width: AppSpacing.xs),
                     Text(
                       '${state.operator!.name} - ${state.circle!.state}',
                       style: AppTextTheme.textTheme.labelMedium?.copyWith(
-                        color: AppColors.textSecondary,
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ],
@@ -82,7 +83,7 @@ class _PlanSelectionScreenState extends ConsumerState<PlanSelectionScreen> {
                 TextField(
                   controller: _searchController,
                   decoration: InputDecoration(
-                    hintText: 'Search amount, validity, benefits...',
+                    hintText: 'Search ₹399, 2GB/day, Hotstar...',
                     prefixIcon: const Icon(Icons.search, size: 20),
                     suffixIcon: _searchQuery.isNotEmpty ? IconButton(
                       icon: const Icon(Icons.clear, size: 16),
@@ -93,10 +94,11 @@ class _PlanSelectionScreenState extends ConsumerState<PlanSelectionScreen> {
                     ) : null,
                     isDense: true,
                     contentPadding: const EdgeInsets.all(AppSpacing.sm),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   onChanged: (val) {
                     setState(() {
-                      _searchQuery = val.toLowerCase();
+                      _searchQuery = val.toLowerCase().trim();
                     });
                   },
                 ),
@@ -121,13 +123,17 @@ class _PlanSelectionScreenState extends ConsumerState<PlanSelectionScreen> {
           ),
         ),
         data: (categories) {
-          final allPlans = categories.expand((c) => c.plans).toList();
+          final allPlans = categories.expand((c) => c.plans).where((p) => p.isActive).toList();
           
           final filteredPlans = allPlans.where((p) {
             if (_searchQuery.isEmpty) return true;
+            final parsed = p.parsedDetails;
             return (p.desc ?? '').toLowerCase().contains(_searchQuery) ||
                    (p.rs ?? '').contains(_searchQuery) ||
-                   (p.validity ?? '').toLowerCase().contains(_searchQuery);
+                   (p.validity ?? '').toLowerCase().contains(_searchQuery) ||
+                   (parsed.calls ?? '').toLowerCase().contains(_searchQuery) ||
+                   (parsed.data ?? '').toLowerCase().contains(_searchQuery) ||
+                   (parsed.sms ?? '').toLowerCase().contains(_searchQuery);
           }).toList();
 
           if (filteredPlans.isEmpty) {
@@ -161,53 +167,193 @@ class _PlanTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final rsVal = double.tryParse(plan.rs ?? '0') ?? 0;
-    final paiseVal = (rsVal * 100).toInt();
+    final parsed = plan.parsedDetails;
 
-    return AppCard(
+    String col1Label = 'DATA';
+    String col1Value = parsed.data ?? '—';
+
+    if (parsed.isTopUp && parsed.topUp != null) {
+      col1Label = 'TOP UP';
+      col1Value = parsed.topUp!.startsWith('Rs') || parsed.topUp!.startsWith('₹')
+          ? parsed.topUp!
+          : '₹${parsed.topUp}';
+    } else if (parsed.data == null && parsed.calls != null) {
+      col1Label = 'CALLS';
+      col1Value = parsed.calls!;
+    }
+
+    final col2Value = parsed.validityDisplay.isNotEmpty ? parsed.validityDisplay : '—';
+
+    return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
       child: InkWell(
         onTap: () {
           ref.read(rechargeFlowProvider.notifier).setPlan(plan);
-          Navigator.pop(context); // Go back to Mobile Recharge screen
+          Navigator.pop(context);
         },
-        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderRadius: BorderRadius.circular(16),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Price and arrow
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    CurrencyFormatter.fromPaise(paiseVal),
-                    style: AppTextTheme.textTheme.headlineMedium?.copyWith(
-                      color: AppColors.primaryBlue,
-                      fontWeight: FontWeight.w700,
+                    '₹${plan.rs ?? "0"}',
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceVariant,
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                    ),
-                    child: Text(
-                      'Validity: ${plan.validity ?? "NA"}',
-                      style: AppTextTheme.textTheme.labelSmall?.copyWith(
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                  const Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 14,
+                    color: Color(0xFF94A3B8),
                   ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                plan.desc ?? '',
-                style: AppTextTheme.textTheme.bodyMedium,
-              ),
+              const SizedBox(height: 12),
+
+              if (parsed.isTopUp) ...[
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'TALKTIME',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF64748B),
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      parsed.talktimeDisplay ?? (parsed.topUp ?? '—'),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ] else ...[
+                // DATA & VALIDITY Columns
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            col1Label,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF64748B),
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            col1Value,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      height: 28,
+                      width: 1,
+                      margin: const EdgeInsets.symmetric(horizontal: 14),
+                      color: const Color(0xFFE2E8F0),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'VALIDITY',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF64748B),
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            col2Value,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+
+                // Secondary: Calls & SMS
+                if (parsed.calls != null || parsed.sms != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    [
+                      if (parsed.calls != null) parsed.calls!,
+                      if (parsed.sms != null) parsed.sms!,
+                    ].join('  •  '),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFF475569),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ],
+
+              // Benefits
+              if (parsed.benefits.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  children: parsed.benefits.take(3).map((b) => Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: const Color(0xFFF3E8FF), borderRadius: BorderRadius.circular(4)),
+                    child: Text(b, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF7E22CE))),
+                  )).toList(),
+                ),
+              ],
             ],
           ),
         ),

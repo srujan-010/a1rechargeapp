@@ -3,6 +3,7 @@ const Wallet = require('../models/Wallet');
 const Transaction = require('../models/Transaction');
 const RechargeTransaction = require('../models/RechargeTransaction');
 const Notification = require('../models/Notification');
+const realtimeService = require('../services/realtime.service');
 
 const { getWalletFundingMode, isPaymentGatewayEnabled } = require('../config/walletConfig');
 
@@ -84,197 +85,22 @@ const getBalance = async (req, res, next) => {
 const getStatement = async (req, res, next) => {
   try {
     const { page = 1, limit = 20, type, days } = req.query;
+    const { aggregateCustomerFacingTransactions } = require('../services/transactionAggregation.service');
 
-    const userIds = [req.user._id];
-    if (req.user._id && typeof req.user._id.toString === 'function') {
-      userIds.push(req.user._id.toString());
-    }
-
-    const baseQuery = { userId: { $in: userIds } };
-
-    if (days && !isNaN(Number(days))) {
-      const daysNum = Number(days);
-      const startDate = new Date();
-      startDate.setDate(startDate.getDate() - daysNum);
-      baseQuery.createdAt = { $gte: startDate };
-    }
-
-    const txQuery = { ...baseQuery };
-
-    if (type === 'credits' || type === 'credit') {
-      txQuery.$or = [
-        { type: 'credit' },
-        { service: { $in: ['wallet_topup', 'commission', 'admin_credit'] } }
-      ];
-    } else if (type === 'debits' || type === 'debit') {
-      txQuery.$or = [
-        { type: 'debit' },
-        { service: { $nin: ['wallet_topup', 'commission', 'admin_credit'] } }
-      ];
-    }
-
-    const globalTransactions = await Transaction.find(txQuery)
-      .sort({ createdAt: -1 })
-      .lean()
-      .maxTimeMS(3000);
-
-    const formattedGlobal = globalTransactions.map(t => {
-      const isCred = t.type === 'credit' || (t.service === 'wallet_topup' || t.service === 'commission' || t.service === 'admin_credit') && t.service !== 'admin_debit';
-      const refNo = t.referenceNumber || t.referenceId || t.orderId || (t.metadata && t.metadata.orderId) || '';
-      const mobile = t.mobileNumber || t.customerIdentifier || t.recipientName || (t.metadata && t.metadata.customerNumber) || '';
-      const sType = t.serviceType || t.service || 'mobile_recharge';
-      const isAdminTx = sType === 'admin_credit' || sType === 'admin_debit' || t.service === 'admin_credit' || t.service === 'admin_debit';
-      const opName = t.operatorName || (t.metadata && t.metadata.operator) || (isAdminTx ? 'Admin' : (t.operatorId ? t.operatorId : 'Operator'));
-      const title = sType === 'admin_debit' ? 'ADMIN DEBIT' : (sType === 'admin_credit' ? 'ADMIN CREDIT' : getTransactionTitle(sType, opName));
-      const payMethod = isAdminTx ? 'ADMIN' : (t.paymentMethod || 'wallet');
-
-      return {
-        id: String(t._id),
-        type: t.type ? t.type.toLowerCase() : (isCred ? 'credit' : 'debit'),
-        serviceType: sType,
-        operatorName: opName,
-        operatorId: t.operatorId || null,
-        transactionTitle: title,
-        customerIdentifier: mobile,
-        amount: t.amountPaise || Math.round((t.amount || 0) * 100),
-        commission: t.commissionEarnedPaise || Math.round((t.commission || 0) * 100),
-        status: String(t.status || 'pending').toLowerCase(),
-        createdAt: (t.createdAt instanceof Date ? t.createdAt : new Date(t.createdAt)).toISOString(),
-        completedAt: ((t.updatedAt || t.createdAt) instanceof Date ? (t.updatedAt || t.createdAt) : new Date(t.updatedAt || t.createdAt)).toISOString(),
-        updatedAt: (t.updatedAt instanceof Date ? t.updatedAt : new Date(t.updatedAt || t.createdAt)).toISOString(),
-        paymentMethod: payMethod,
-        referenceNumber: refNo,
-        clientOrderId: refNo,
-        apiReference: t.apiReference || t.providerTransactionId || '',
-        providerTransactionId: t.providerTransactionId || t.apiReference || null,
-        failureReason: t.failureReason || null,
-        providerMessage: t.providerMessage || null,
-        description: t.description || t.reason || `Transaction for ${mobile || 'account'}`,
-        reason: t.reason || t.description || null,
-        adminId: t.adminId || null,
-        adminName: t.adminName || (isAdminTx ? 'System Admin' : null),
-        performedBy: t.adminName || (isAdminTx ? 'System Admin' : null),
-      };
+    const result = await aggregateCustomerFacingTransactions({
+      userId: req.user._id,
+      type,
+      days,
+      page,
+      limit,
     });
-
-    // Also query RechargeTransaction collection to ensure all recharge records are present
-    let formattedRecharges = [];
-    if (!type || type === 'all' || type === 'debits' || type === 'debit') {
-      const rechargeTxns = await RechargeTransaction.find(baseQuery)
-        .sort({ createdAt: -1 })
-        .lean()
-        .maxTimeMS(3000);
-
-      const existingRefIds = new Set(formattedGlobal.map(t => t.referenceNumber).filter(Boolean));
-      const existingIds = new Set(formattedGlobal.map(t => t.id));
-
-      formattedRecharges = rechargeTxns
-        .filter(r => !existingRefIds.has(r.orderId) && !existingIds.has(String(r._id)))
-        .map(r => {
-          const serviceType = r.serviceType === 'dth' ? 'dth' : 'mobile_recharge';
-          return {
-            id: String(r._id),
-            type: 'debit',
-            serviceType,
-            operatorName: r.internalOperatorName || r.operatorCode || 'Operator',
-            operatorId: r.operatorCode || null,
-            transactionTitle: serviceType === 'dth' ? 'DTH Recharge' : 'Mobile Recharge',
-            customerIdentifier: r.mobileNumber || '',
-            amount: Math.round((r.amount || 0) * 100), // convert INR to paise
-            commission: Math.round((r.commissionAmount || 0) * 100),
-            status: String(r.status || 'pending').toLowerCase(),
-            createdAt: (r.createdAt instanceof Date ? r.createdAt : new Date(r.createdAt)).toISOString(),
-            completedAt: ((r.updatedAt || r.createdAt) instanceof Date ? (r.updatedAt || r.createdAt) : new Date(r.updatedAt || r.createdAt)).toISOString(),
-            updatedAt: ((r.updatedAt || r.createdAt) instanceof Date ? (r.updatedAt || r.createdAt) : new Date(r.updatedAt || r.createdAt)).toISOString(),
-            paymentMethod: r.paymentMethod || 'RAZORPAY_UPI',
-            referenceNumber: r.orderId || '',
-            clientOrderId: r.orderId || '',
-            apiReference: r.providerTransactionId || '',
-            providerTransactionId: r.providerTransactionId || null,
-            failureReason: r.failureReason || null,
-            providerMessage: r.providerMessage || null,
-            description: `Recharge for ${r.mobileNumber}`,
-          };
-        });
-    }
-
-    // Also query WalletLedger collection to ensure all ledger entries (admin credits, UPI top-ups, refunds, etc.) are present
-    const WalletLedger = require('../models/WalletLedger');
-    const ledgerEntries = await WalletLedger.find(baseQuery)
-      .sort({ createdAt: -1 })
-      .lean()
-      .maxTimeMS(3000);
-
-    const existingRefIds = new Set([
-      ...formattedGlobal.map(t => t.referenceNumber).filter(Boolean),
-      ...formattedRecharges.map(t => t.referenceNumber).filter(Boolean)
-    ]);
-
-    const formattedLedger = ledgerEntries
-      .filter(l => !existingRefIds.has(String(l.referenceId)))
-      .map(l => {
-        const isCred = l.transactionType === 'CREDIT';
-        let serviceType = 'wallet_topup';
-        if (l.referenceType === 'ADMIN_CREDIT') {
-          serviceType = 'admin_credit';
-        } else if (l.referenceType === 'ADMIN_DEBIT') {
-          serviceType = 'admin_debit';
-        } else if (l.referenceType === 'MANUAL') {
-          serviceType = isCred ? 'admin_credit' : 'admin_debit';
-        } else if (l.referenceType === 'RECHARGE') {
-          serviceType = 'mobile_recharge';
-        } else if (l.referenceType === 'REFUND') {
-          serviceType = 'refund';
-        } else if (l.referenceType === 'COMMISSION') {
-          serviceType = 'commission';
-        }
-
-        const refStr = String(l.referenceId || '');
-        const isAdminTx = serviceType === 'admin_credit' || serviceType === 'admin_debit';
-        const title = serviceType === 'admin_debit' ? 'ADMIN DEBIT' : (serviceType === 'admin_credit' ? 'ADMIN CREDIT' : getTransactionTitle(serviceType, 'System'));
-        const opName = isAdminTx ? 'Admin' : 'System';
-        const payMethod = isAdminTx ? 'ADMIN' : (l.referenceType === 'RAZORPAY_WALLET_CREDIT' ? 'razorpay' : 'system');
-
-        return {
-          id: String(l._id),
-          type: isCred ? 'credit' : 'debit',
-          serviceType,
-          operatorName: opName,
-          operatorId: null,
-          transactionTitle: title,
-          customerIdentifier: '',
-          amount: l.amountPaise || Math.round((l.amount || 0) * 100),
-          commission: 0,
-          status: 'success',
-          createdAt: (l.createdAt instanceof Date ? l.createdAt : new Date(l.createdAt)).toISOString(),
-          completedAt: (l.createdAt instanceof Date ? l.createdAt : new Date(l.createdAt)).toISOString(),
-          updatedAt: (l.updatedAt instanceof Date ? l.updatedAt : new Date(l.updatedAt || l.createdAt)).toISOString(),
-          paymentMethod: payMethod,
-          referenceNumber: refStr,
-          clientOrderId: refStr,
-          apiReference: refStr,
-          providerTransactionId: refStr,
-          failureReason: null,
-          providerMessage: null,
-          description: l.description || l.remark || 'Wallet Transaction',
-          reason: l.remark || l.description || null,
-          adminId: l.adminId || null,
-          adminName: isAdminTx ? 'System Admin' : null,
-          performedBy: isAdminTx ? 'System Admin' : null,
-        };
-      });
-
-    const merged = [...formattedGlobal, ...formattedRecharges, ...formattedLedger];
-    merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-    const pageNum = Number(page) || 1;
-    const limitNum = Number(limit) || 20;
-    const startIndex = (pageNum - 1) * limitNum;
-    const paginated = merged.slice(startIndex, startIndex + limitNum);
 
     res.status(200).json({
       success: true,
-      data: paginated,
+      data: result.data,
+      totalCount: result.totalCount,
+      page: result.page,
+      limit: result.limit,
     });
   } catch (error) {
     next(error);
@@ -334,6 +160,30 @@ const topupWallet = async (req, res, next) => {
       priority: 'NORMAL',
       action: 'ROUTE_WALLET'
     });
+
+    // Real-time automatic wallet & transaction synchronization
+    try {
+      realtimeService.emitWalletUpdate(req.user._id, {
+        operationType: 'WALLET_TOPUP',
+        walletBalancePaise: wallet.balancePaise,
+        holdAmountPaise: wallet.onHoldPaise || 0,
+        availablePaise: Math.max(0, wallet.balancePaise - (wallet.onHoldPaise || 0)),
+        transactionId: transaction._id,
+        referenceId: transaction.referenceId,
+      });
+
+      realtimeService.emitTransactionUpdate(req.user._id, {
+        operationType: 'WALLET_TOPUP',
+        transactionId: transaction._id,
+        referenceId: transaction.referenceId,
+        status: 'success',
+        serviceType: 'wallet_topup',
+        amountPaise: Number(amountPaise),
+        isCredit: true,
+      });
+    } catch (err) {
+      console.error('Failed to emit real-time event for wallet top-up:', err);
+    }
 
     res.status(200).json({
       success: true,

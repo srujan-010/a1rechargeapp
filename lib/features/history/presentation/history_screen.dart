@@ -12,6 +12,7 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/loading_skeleton.dart';
 import '../../../core/services/local_cache_service.dart';
+import '../../../core/providers/core_providers.dart';
 import '../../../core/utils/logger.dart';
 import 'history_providers.dart';
 import '../../wallet/domain/models/wallet_transaction.dart';
@@ -143,9 +144,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         bottom: false,
         child: RefreshIndicator(
           onRefresh: () async {
-            LocalCacheService.instance.delete(LocalCacheService.instance.historyBox, 'cached_statement');
-            ref.invalidate(historyTransactionsProvider);
-            await ref.read(historyTransactionsProvider.future);
+            await ref.read(walletSyncManagerProvider).syncAuthoritativeData();
           },
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
@@ -444,9 +443,13 @@ class MultiSliverList extends StatelessWidget {
         SliverList(
           delegate: SliverChildBuilderDelegate(
             (context, index) {
+              final txnItem = entry.value[index];
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: _PremiumHistoryTile(txn: entry.value[index]),
+                child: _PremiumHistoryTile(
+                  key: ValueKey(txnItem.id.isNotEmpty ? txnItem.id : txnItem.referenceId),
+                  txn: txnItem,
+                ),
               );
             },
             childCount: entry.value.length,
@@ -617,7 +620,7 @@ class _PremiumFilterChip extends StatelessWidget {
 // ─── Premium Transaction Tile ─────────────────────────────────────────────────
 
 class _PremiumHistoryTile extends StatelessWidget {
-  const _PremiumHistoryTile({required this.txn});
+  const _PremiumHistoryTile({super.key, required this.txn});
   final WalletTransaction txn;
 
   Color get _iconColor {

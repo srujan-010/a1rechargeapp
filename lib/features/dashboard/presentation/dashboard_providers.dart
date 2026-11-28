@@ -54,7 +54,7 @@ class WalletBalanceNotifier extends AsyncNotifier<WalletBalance> {
 
     try {
       final repo = ref.read(walletRepositoryProvider);
-      final result = await repo.getBalance().timeout(const Duration(seconds: 3));
+      final result = await repo.getBalance().timeout(const Duration(seconds: 10));
       final freshBalance = result.valueOrNull;
       if (freshBalance != null) {
         LocalCacheService.instance.put(
@@ -67,6 +67,41 @@ class WalletBalanceNotifier extends AsyncNotifier<WalletBalance> {
     } catch (e) {
       AppLogger.warning('Wallet balance background refresh error: $e', tag: 'DashboardProviders');
     }
+  }
+
+  /// Authoritatively refreshes wallet balance directly from backend database.
+  Future<WalletBalance> syncAuthoritative({bool clearCache = true}) async {
+    final userSession = ref.read(sessionProvider).valueOrNull;
+    if (userSession?.isPersonal ?? false) {
+      state = AsyncData(WalletBalance.zero());
+      return WalletBalance.zero();
+    }
+
+    if (clearCache) {
+      LocalCacheService.instance.delete(
+        LocalCacheService.instance.walletBox,
+        'cached_balance',
+      );
+    }
+
+    try {
+      final repo = ref.read(walletRepositoryProvider);
+      final result = await repo.getBalance().timeout(const Duration(seconds: 10));
+      final freshBalance = result.valueOrNull;
+      if (freshBalance != null) {
+        LocalCacheService.instance.put(
+          LocalCacheService.instance.walletBox,
+          'cached_balance',
+          freshBalance.toJson(),
+        );
+        state = AsyncData(freshBalance);
+        return freshBalance;
+      }
+    } catch (e) {
+      AppLogger.warning('syncAuthoritative error: $e', tag: 'DashboardProviders');
+    }
+
+    return state.valueOrNull ?? WalletBalance.zero();
   }
 }
 
@@ -99,7 +134,7 @@ class RecentTransactionsNotifier extends AsyncNotifier<List<WalletTransaction>> 
   Future<void> _refreshInBackground() async {
     try {
       final repo = ref.read(walletRepositoryProvider);
-      final result = await repo.getRecentTransactions(limit: 5).timeout(const Duration(seconds: 3));
+      final result = await repo.getRecentTransactions(limit: 5).timeout(const Duration(seconds: 10));
       final freshTxns = result.valueOrNull;
       if (freshTxns != null) {
         LocalCacheService.instance.put(
@@ -112,6 +147,35 @@ class RecentTransactionsNotifier extends AsyncNotifier<List<WalletTransaction>> 
     } catch (e) {
       AppLogger.warning('Recent txns background refresh error: $e', tag: 'DashboardProviders');
     }
+  }
+
+  /// Authoritatively refreshes recent transactions directly from backend database.
+  Future<List<WalletTransaction>> syncAuthoritative({bool clearCache = true}) async {
+    if (clearCache) {
+      LocalCacheService.instance.delete(
+        LocalCacheService.instance.walletBox,
+        'cached_recent_txns',
+      );
+    }
+
+    try {
+      final repo = ref.read(walletRepositoryProvider);
+      final result = await repo.getRecentTransactions(limit: 5).timeout(const Duration(seconds: 10));
+      final freshTxns = result.valueOrNull;
+      if (freshTxns != null) {
+        LocalCacheService.instance.put(
+          LocalCacheService.instance.walletBox,
+          'cached_recent_txns',
+          freshTxns.map((t) => t.toJson()).toList(),
+        );
+        state = AsyncData(freshTxns);
+        return freshTxns;
+      }
+    } catch (e) {
+      AppLogger.warning('syncAuthoritative error: $e', tag: 'DashboardProviders');
+    }
+
+    return state.valueOrNull ?? <WalletTransaction>[];
   }
 }
 

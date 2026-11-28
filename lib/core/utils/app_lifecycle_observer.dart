@@ -40,12 +40,16 @@ class _AppLifecycleObserverState extends ConsumerState<AppLifecycleObserver> wit
     final paymentSession = ref.read(paymentSessionProvider);
 
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.inactive) {
+      ref.read(walletSyncManagerProvider).onAppPaused();
       if (paymentSession.isPaymentInProgress) {
         AppLogger.info('[LIFECYCLE] Active external payment session detected (${paymentSession.status}). Background relock suppressed.', tag: 'LIFECYCLE');
         return;
       }
       _pausedAt ??= DateTime.now();
     } else if (state == AppLifecycleState.resumed) {
+      // Trigger automatic real-time wallet & transaction synchronization on app resume
+      ref.read(walletSyncManagerProvider).onAppResumed();
+
       if (paymentSession.isPaymentInProgress) {
         AppLogger.info('[LIFECYCLE] App resumed during active payment session. Triggering recovery check...', tag: 'LIFECYCLE');
         ref.read(paymentSessionProvider.notifier).onAppResumed();

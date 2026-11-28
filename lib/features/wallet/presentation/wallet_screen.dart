@@ -11,6 +11,7 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/empty_state_widget.dart';
 import '../../../core/widgets/loading_skeleton.dart';
+import '../../../core/providers/core_providers.dart';
 import '../../dashboard/presentation/dashboard_providers.dart';
 import '../../history/presentation/history_providers.dart';
 import '../domain/models/wallet_transaction.dart';
@@ -27,11 +28,23 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
   String _selectedTab = 'All';
   final List<String> _tabs = ['All', 'Wallet', 'Commission', 'Recharge', 'Settlement'];
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(walletSyncManagerProvider).syncAuthoritativeData();
+    });
+  }
+
   List<WalletTransaction> _filterTransactions(List<WalletTransaction> txns) {
     if (_selectedTab == 'All') return txns;
     return txns.where((txn) {
       if (_selectedTab == 'Wallet') {
-        return txn.serviceType == 'wallet_topup';
+        return txn.serviceType == 'wallet_topup' ||
+               txn.serviceType == 'admin_credit' ||
+               txn.serviceType == 'admin_debit' ||
+               txn.category == TransactionCategory.walletCredit ||
+               txn.category == TransactionCategory.walletDebit;
       } else if (_selectedTab == 'Commission') {
         return txn.serviceType == 'commission';
       } else if (_selectedTab == 'Recharge') {
@@ -51,8 +64,13 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: CustomScrollView(
-        slivers: [
+      body: RefreshIndicator(
+        onRefresh: () async {
+          await ref.read(walletSyncManagerProvider).syncAuthoritativeData();
+        },
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          slivers: [
           // ─── Header ───────────────────────────────────────────────
           SliverAppBar(
             pinned: true,
@@ -241,7 +259,11 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                 sliver: SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
-                      return _WalletTransactionTile(txn: filtered[index]);
+                      final item = filtered[index];
+                      return _WalletTransactionTile(
+                        key: ValueKey(item.id.isNotEmpty ? item.id : item.referenceId),
+                        txn: item,
+                      );
                     },
                     childCount: filtered.length,
                   ),
@@ -252,6 +274,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
           
           const SliverToBoxAdapter(child: SizedBox(height: 100)), // Bottom padding
         ],
+      ),
       ),
     );
   }
@@ -680,7 +703,7 @@ class _MiniAnalyticsChart extends StatelessWidget {
 // ─── Component: Wallet Transaction Tile ───────────────────────────────────
 class _WalletTransactionTile extends StatelessWidget {
   final WalletTransaction txn;
-  const _WalletTransactionTile({required this.txn});
+  const _WalletTransactionTile({super.key, required this.txn});
 
   @override
   Widget build(BuildContext context) {

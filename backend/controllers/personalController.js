@@ -713,113 +713,28 @@ const getCurrentPlan = async (req, res) => {
 const getPersonalTransactions = async (req, res, next) => {
   try {
     const { page = 1, limit = 20, type, days } = req.query;
-    const userId = req.user._id;
-    const userIds = [userId];
-    if (userId && typeof userId.toString === 'function') {
-      userIds.push(userId.toString());
-    }
+    const { aggregateCustomerFacingTransactions } = require('../services/transactionAggregation.service');
 
-    const baseQuery = { userId: { $in: userIds } };
-
-    if (days && !isNaN(Number(days))) {
-      const daysNum = Number(days);
-      const startDate = new Date();
-      startDate.setDate(startDate.getDate() - daysNum);
-      baseQuery.createdAt = { $gte: startDate };
-    }
-
-    const txQuery = { ...baseQuery };
-
-    const globalTransactions = await Transaction.find(txQuery)
-      .sort({ createdAt: -1 })
-      .lean()
-      .maxTimeMS(3000);
-
-    const formattedGlobal = globalTransactions.map(t => {
-      const isCred = t.type === 'credit' || t.service === 'wallet_topup' || t.service === 'commission' || t.service === 'admin_credit';
-      const refNo = t.referenceNumber || t.referenceId || t.orderId || (t.metadata && t.metadata.orderId) || '';
-      const mobile = t.mobileNumber || t.customerIdentifier || t.recipientName || (t.metadata && t.metadata.customerNumber) || '';
-      const opName = t.operatorName || (t.metadata && t.metadata.operator) || (t.operatorId ? t.operatorId : 'Operator');
-
-      return {
-        id: String(t._id),
-        type: isCred ? 'credit' : 'debit',
-        serviceType: t.serviceType || t.service || 'mobile_recharge',
-        operatorName: opName,
-        operatorId: t.operatorId || null,
-        transactionTitle: t.service === 'admin_credit' ? 'ADMIN CREDIT' : (t.service === 'dth' ? 'DTH Recharge' : 'Mobile Recharge'),
-        customerIdentifier: mobile,
-        amount: t.amountPaise || Math.round((t.amount || 0) * 100),
-        commission: t.commissionEarnedPaise || Math.round((t.commission || 0) * 100),
-        status: String(t.status || 'pending').toLowerCase(),
-        createdAt: (t.createdAt instanceof Date ? t.createdAt : new Date(t.createdAt)).toISOString(),
-        completedAt: ((t.updatedAt || t.createdAt) instanceof Date ? (t.updatedAt || t.createdAt) : new Date(t.updatedAt || t.createdAt)).toISOString(),
-        updatedAt: (t.updatedAt instanceof Date ? t.updatedAt : new Date(t.updatedAt || t.createdAt)).toISOString(),
-        paymentMethod: t.paymentMethod || 'wallet',
-        referenceNumber: refNo,
-        clientOrderId: refNo,
-        apiReference: t.apiReference || t.providerTransactionId || '',
-        providerTransactionId: t.providerTransactionId || t.apiReference || null,
-        failureReason: t.failureReason || null,
-        providerMessage: t.providerMessage || null,
-        description: t.description || `Transaction for ${mobile || 'account'}`,
-      };
+    const result = await aggregateCustomerFacingTransactions({
+      userId: req.user._id,
+      type,
+      days,
+      page,
+      limit,
     });
-
-    const rechargeTxns = await RechargeTransaction.find(baseQuery)
-      .sort({ createdAt: -1 })
-      .lean()
-      .maxTimeMS(3000);
-
-    const existingRefIds = new Set(formattedGlobal.map(t => t.referenceNumber).filter(Boolean));
-    const existingIds = new Set(formattedGlobal.map(t => t.id));
-
-    const formattedRecharges = rechargeTxns
-      .filter(r => !existingRefIds.has(r.orderId) && !existingIds.has(String(r._id)))
-      .map(r => {
-        const serviceType = r.serviceType === 'dth' ? 'dth' : 'mobile_recharge';
-        return {
-          id: String(r._id),
-          type: 'debit',
-          serviceType,
-          operatorName: r.internalOperatorName || r.operatorCode || 'Operator',
-          operatorId: r.operatorCode || null,
-          transactionTitle: serviceType === 'dth' ? 'DTH Recharge' : 'Mobile Recharge',
-          customerIdentifier: r.mobileNumber || '',
-          amount: Math.round((r.amount || 0) * 100),
-          commission: Math.round((r.commissionAmount || 0) * 100),
-          status: String(r.status || 'pending').toLowerCase(),
-          createdAt: (r.createdAt instanceof Date ? r.createdAt : new Date(r.createdAt)).toISOString(),
-          completedAt: ((r.updatedAt || r.createdAt) instanceof Date ? (r.updatedAt || r.createdAt) : new Date(r.updatedAt || r.createdAt)).toISOString(),
-          updatedAt: ((r.updatedAt || r.createdAt) instanceof Date ? (r.updatedAt || r.createdAt) : new Date(r.updatedAt || r.createdAt)).toISOString(),
-          paymentMethod: r.paymentMethod || 'RAZORPAY_UPI',
-          referenceNumber: r.orderId || '',
-          clientOrderId: r.orderId || '',
-          apiReference: r.providerTransactionId || '',
-          providerTransactionId: r.providerTransactionId || null,
-          failureReason: r.failureReason || null,
-          providerMessage: r.providerMessage || null,
-          description: `Recharge for ${r.mobileNumber}`,
-        };
-      });
-
-    const merged = [...formattedGlobal, ...formattedRecharges];
-    merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-    const pageNum = Number(page) || 1;
-    const limitNum = Number(limit) || 20;
-    const startIndex = (pageNum - 1) * limitNum;
-    const paginated = merged.slice(startIndex, startIndex + limitNum);
-
-    console.log(`[PERSONAL HISTORY DEBUG] userId=${userId} totalMatched=${merged.length} returning=${paginated.length}`);
 
     return res.status(200).json({
       success: true,
-      data: paginated,
-      totalCount: merged.length,
-      page: pageNum,
-      limit: limitNum,
+      data: result.data,
+      totalCount: result.totalCount,
+      page: result.page,
+      limit: result.limit,
     });
+  } catch (error) {
+    console.error('[getPersonalTransactions Error]:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
   } catch (error) {
     console.error('[getPersonalTransactions Error]:', error);
     return res.status(500).json({ success: false, message: error.message });

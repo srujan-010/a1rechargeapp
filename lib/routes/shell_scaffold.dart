@@ -34,6 +34,9 @@ class ShellScaffold extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Keep wallet real-time sync manager actively listening while user is in main shell
+    ref.watch(walletSyncManagerProvider);
+
     final userSession = ref.watch(sessionProvider).valueOrNull;
     final isPersonal = userSession?.isPersonal ?? false;
     final activeTabs = isPersonal ? _personalTabs : _retailerTabs;

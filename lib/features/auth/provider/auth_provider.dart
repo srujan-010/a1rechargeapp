@@ -89,6 +89,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         } else {
           ref.invalidate(sessionProvider);
         }
+        ref.invalidate(walletSyncManagerProvider);
 
         AppLogger.info('FCM Initialization Started', tag: 'Auth');
         await _registerFcmToken();
@@ -148,6 +149,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         termsAccepted: termsAccepted,
       );
       ref.invalidate(sessionProvider);
+      ref.invalidate(walletSyncManagerProvider);
       await _registerFcmToken();
       this.state = const AuthState.authenticated();
     } catch (e, stack) {
@@ -166,6 +168,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     ref.invalidate(securityPinProvider);
     ref.invalidate(hasValidJwtProvider);
     ref.invalidate(sessionProvider);
+    ref.invalidate(walletSyncManagerProvider);
     
     state = const AuthState.initial();
     AppLogger.info('Logout Provider: Auth state after reset: ${state.runtimeType}', tag: 'Auth');

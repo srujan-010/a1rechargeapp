@@ -283,6 +283,7 @@ class NotificationService {
       relatedTransactionId: txnId,
       deepLink: `/recharge/receipt/${txnId}`,
       data: {
+        eventType: 'transaction.updated',
         type: 'recharge_success',
         transactionId: String(txnId),
         orderId: String(orderId || txnId),
@@ -313,6 +314,7 @@ class NotificationService {
       relatedTransactionId: txnId,
       deepLink: `/recharge/failed`,
       data: {
+        eventType: 'transaction.updated',
         type: 'recharge_failed',
         transactionId: String(txnId),
         orderId: String(orderId || txnId),
@@ -343,6 +345,7 @@ class NotificationService {
       relatedTransactionId: referenceId || transactionId,
       deepLink: '/wallet',
       data: {
+        eventType: 'wallet.updated',
         type: 'wallet_topup_success',
         amount: String(amount),
         paymentReference: String(referenceId || ''),
@@ -406,6 +409,7 @@ class NotificationService {
       relatedTransactionId: referenceId,
       deepLink: '/wallet',
       data: {
+        eventType: 'wallet.updated',
         type: 'admin_wallet_credit',
         amount: String(amount),
         referenceId: String(referenceId || ''),
@@ -428,6 +432,7 @@ class NotificationService {
       relatedTransactionId: referenceId,
       deepLink: '/wallet',
       data: {
+        eventType: 'wallet.updated',
         type: 'wallet_debit',
         amount: String(actualDebited),
         reason: String(reason || ''),

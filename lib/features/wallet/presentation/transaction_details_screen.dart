@@ -119,8 +119,24 @@ apiReference: ${txn.apiReference ?? 'N/A'}
 serviceType: ${txn.serviceType}
 ''');
 
-    final String amountStr = CurrencyFormatter.fromPaise(txn.amountPaise);
+    final bool isRecharge = txn.category == TransactionCategory.recharge;
+    final bool isWalletPayment = txn.paymentMethod.toLowerCase() == 'wallet';
+
+    final int grossPaise = txn.grossAmountPaise ?? (txn.amountPaise + txn.commissionEarnedPaise);
+    final int commissionPaise = txn.commissionEarnedPaise;
+    final int netDebitPaise = txn.netDebitPaise ?? (isWalletPayment ? txn.amountPaise : grossPaise);
+
+    final String grossStr = CurrencyFormatter.fromPaise(grossPaise);
+    final String commissionStr = CurrencyFormatter.fromPaise(commissionPaise);
+    final String netDebitStr = CurrencyFormatter.fromPaise(netDebitPaise);
+    final String amountStr = isRecharge && isWalletPayment ? netDebitStr : CurrencyFormatter.fromPaise(txn.amountPaise);
     final String readableServiceType = _formatServiceType(txn.serviceType);
+
+    final String balanceAfterStr = isWalletPayment
+        ? (txn.closingBalancePaise != null
+            ? CurrencyFormatter.fromPaise(txn.closingBalancePaise!)
+            : 'Historical balance unavailable')
+        : 'N/A (UPI Payment)';
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -208,6 +224,92 @@ serviceType: ${txn.serviceType}
             
             const SizedBox(height: AppSpacing.md),
 
+            // Financial Calculation Card for Wallet-Funded Recharges
+            if (isRecharge && isWalletPayment) ...[
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDF4),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFBBF7D0)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Recharge Amount',
+                          style: TextStyle(color: Color(0xFF334155), fontSize: 13, fontWeight: FontWeight.w500),
+                        ),
+                        Text(
+                          grossStr,
+                          style: const TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Retailer Commission',
+                          style: TextStyle(color: Color(0xFF047857), fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          '+$commissionStr',
+                          style: const TextStyle(color: Color(0xFF10B981), fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 10),
+                      child: Divider(color: Color(0xFF86EFAC), height: 1),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Net Wallet Debit',
+                              style: TextStyle(color: Color(0xFF0F172A), fontSize: 14, fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '$grossStr - $commissionStr = $netDebitStr',
+                              style: const TextStyle(color: Color(0xFF64748B), fontSize: 11, fontWeight: FontWeight.w500),
+                            ),
+                          ],
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0F172A),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '-$netDebitStr',
+                            style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
+
             // Main Details Card
             Container(
               margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
@@ -223,20 +325,26 @@ serviceType: ${txn.serviceType}
                     _DetailRow(label: 'Operator / Biller', value: txn.operatorName),
                   if (txn.customerIdentifier.isNotEmpty)
                     _DetailRow(label: 'Mobile / Subscriber ID', value: txn.customerIdentifier, isBold: true),
-                  _DetailRow(label: 'Amount', value: amountStr, isBold: true),
+                  if (isRecharge && isWalletPayment) ...[
+                    _DetailRow(label: 'Recharge Amount', value: grossStr),
+                    _DetailRow(label: 'Retailer Commission', value: '+$commissionStr', valueColor: const Color(0xFF10B981)),
+                    _DetailRow(label: 'Net Wallet Debit', value: '-$netDebitStr', isBold: true),
+                  ] else ...[
+                    _DetailRow(label: 'Amount', value: amountStr, isBold: true),
+                    if (txn.commissionEarnedPaise > 0)
+                      _DetailRow(
+                        label: 'Commission Earned', 
+                        value: '+${CurrencyFormatter.fromPaise(txn.commissionEarnedPaise)}',
+                        valueColor: const Color(0xFF10B981),
+                        isBold: true,
+                      ),
+                  ],
                   _DetailRow(
                     label: 'Status', 
                     value: txn.status.name.toUpperCase(),
                     valueColor: _getStatusColor(txn.status),
                     isBold: true,
                   ),
-                  if (txn.commissionEarnedPaise > 0)
-                    _DetailRow(
-                      label: 'Commission Earned', 
-                      value: '+${CurrencyFormatter.fromPaise(txn.commissionEarnedPaise)}',
-                      valueColor: const Color(0xFF10B981),
-                      isBold: true,
-                    ),
                   _DetailRow(label: 'Payment Method', value: txn.paymentMethod.toUpperCase()),
                   if (txn.adminName != null && txn.adminName!.isNotEmpty)
                     _DetailRow(label: 'Performed By', value: txn.adminName!, isBold: true),
@@ -244,18 +352,28 @@ serviceType: ${txn.serviceType}
                     _DetailRow(label: 'Reason', value: txn.reason!, isBold: true),
                   const Divider(height: 1, color: Color(0xFFF1F5F9)),
                   
-                  _DetailRow(label: 'Order / Ref ID', value: txn.referenceId.isNotEmpty ? txn.referenceId : txn.id),
+                  if (isWalletPayment) ...[
+                    _DetailRow(
+                      label: 'Wallet Balance Before', 
+                      value: txn.openingBalancePaise != null
+                          ? CurrencyFormatter.fromPaise(txn.openingBalancePaise!)
+                          : 'Historical balance unavailable',
+                    ),
+                    _DetailRow(
+                      label: 'Wallet Balance After', 
+                      value: balanceAfterStr,
+                      isBold: true,
+                    ),
+                    const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  ],
+
+                  _DetailRow(label: 'Internal Order ID', value: txn.referenceId.isNotEmpty ? txn.referenceId : txn.id),
                   if (txn.apiReference != null && txn.apiReference!.isNotEmpty)
                     _DetailRow(label: 'Provider Transaction ID', value: txn.apiReference!, isBold: true),
                   _DetailRow(
                     label: 'Date & Time', 
                     value: DateFormat('dd MMM yyyy • hh:mm a').format(txn.completedAt),
                   ),
-                  if (txn.closingBalancePaise != null)
-                    _DetailRow(
-                      label: 'Wallet Balance After', 
-                      value: CurrencyFormatter.fromPaise(txn.closingBalancePaise!),
-                    ),
                   const SizedBox(height: AppSpacing.sm),
                 ],
               ),

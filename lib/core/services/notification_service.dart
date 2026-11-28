@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -20,6 +21,9 @@ class NotificationService {
   static final NotificationService instance = NotificationService._internal();
 
   FirebaseMessaging? _messagingInstance;
+
+  final _fcmDataController = StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get onFcmDataReceived => _fcmDataController.stream;
 
   FirebaseMessaging? get _messaging {
     if (kIsWeb) return null;
@@ -154,6 +158,9 @@ class NotificationService {
 
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       AppLogger.info('Foreground Message Received: ${message.messageId}', tag: 'FCM');
+      if (message.data.isNotEmpty) {
+        _fcmDataController.add(message.data);
+      }
       _showForegroundNotification(message);
     });
   }

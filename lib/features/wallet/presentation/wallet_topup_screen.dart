@@ -285,8 +285,7 @@ class _WalletTopupScreenState extends ConsumerState<WalletTopupScreen> with Sing
         if (mounted) setState(() => _isLoading = true);
       } else if (next.status == PaymentSessionStatus.completed) {
         if (mounted) setState(() => _isLoading = false);
-        ref.invalidate(walletBalanceProvider);
-        ref.invalidate(recentTransactionsProvider);
+        ref.read(walletSyncManagerProvider).syncAuthoritativeData();
         ref.read(paymentSessionProvider.notifier).clearSession();
 
         if (mounted) {

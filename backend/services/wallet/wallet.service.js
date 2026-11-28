@@ -4,6 +4,7 @@ const WalletLedger = require('../../models/WalletLedger');
 const RechargeTransaction = require('../../models/RechargeTransaction');
 const CommissionHistory = require('../../models/CommissionHistory');
 const commissionService = require('../commission/commission.service');
+const realtimeService = require('../realtime.service');
 
 class WalletService {
   /**
@@ -129,6 +130,19 @@ class WalletService {
       session.endSession();
 
       console.log(`[WALLET RESERVED SUCCESS] orderId=${orderId} userId=${userId} reservedNetPaise=${netPaise} newHoldPaise=${wallet.onHoldPaise}`);
+
+      try {
+        realtimeService.emitWalletUpdate(userId, {
+          operationType: 'HOLD_RESERVED',
+          walletBalancePaise: balancePaise,
+          holdAmountPaise: wallet.onHoldPaise,
+          availablePaise: Math.max(0, balancePaise - wallet.onHoldPaise),
+          referenceId: orderId,
+        });
+      } catch (err) {
+        console.error('Failed to emit real-time event for hold reservation:', err);
+      }
+
       return true;
     } catch (error) {
       await session.abortTransaction();
@@ -191,6 +205,23 @@ class WalletService {
       );
     }
 
+    try {
+      const wDoc = await Wallet.findOne({ userId }).lean();
+      if (wDoc) {
+        const bal = Math.round(wDoc.balancePaise || 0);
+        const hold = Math.round(wDoc.onHoldPaise || 0);
+        realtimeService.emitWalletUpdate(userId, {
+          operationType: 'HOLD_RESERVED',
+          walletBalancePaise: bal,
+          holdAmountPaise: hold,
+          availablePaise: Math.max(0, bal - hold),
+          referenceId: orderId,
+        });
+      }
+    } catch (err) {
+      console.error('Failed to emit real-time event for atomic hold reservation:', err);
+    }
+
     return true;
   }
 
@@ -236,6 +267,21 @@ class WalletService {
           }
         }
       );
+
+      // Real-time automatic transaction synchronization for UPI recharge
+      try {
+        realtimeService.emitTransactionUpdate(userId, {
+          operationType: 'UPI_RECHARGE_SUCCESS',
+          transactionId: txn._id,
+          referenceId: orderId,
+          status: 'success',
+          serviceType: txn.serviceType || 'mobile_recharge',
+          amountPaise: txn.amountPaise || Math.round((txn.amount || 0) * 100),
+          isCredit: false,
+        });
+      } catch (err) {
+        console.error('Failed to emit real-time event for UPI settlement:', err);
+      }
 
       const currentWallet = await Wallet.findOne({ userId }).lean();
       return {
@@ -347,8 +393,46 @@ class WalletService {
       lockedTxn.completedAt = lockedTxn.completedAt || new Date();
       await lockedTxn.save({ session });
 
+      // Update Transaction (globalTransaction) closingBalancePaise if present
+      const Transaction = require('../../models/Transaction');
+      await Transaction.updateOne(
+        { referenceId: orderId },
+        { 
+          closingBalancePaise: walletBalanceAfterPaise,
+          status: 'success',
+          payableAmountPaise: netDebitPaise,
+        }
+      ).catch(() => {});
+
       await session.commitTransaction();
       session.endSession();
+
+      try {
+        realtimeService.emitWalletUpdate(userId, {
+          operationType: 'RECHARGE_DEBIT',
+          walletBalancePaise: walletBalanceAfterPaise,
+          holdAmountPaise: holdAfterPaise,
+          availablePaise: availableAfterPaise,
+          transactionId: lockedTxn._id,
+          referenceId: orderId,
+        });
+        realtimeService.emitTransactionUpdate(userId, {
+          operationType: 'RECHARGE_SETTLED',
+          transactionId: lockedTxn._id,
+          referenceId: orderId,
+          status: 'success',
+          serviceType: lockedTxn.serviceType || 'mobile_recharge',
+          amountPaise: netDebitPaise,
+          grossAmountPaise: lockedTxn.grossAmountPaise || Math.round((lockedTxn.amount || 0) * 100),
+          netDebitPaise,
+          commissionEarnedPaise: lockedTxn.commissionAmountPaise || Math.round((lockedTxn.commissionAmount || 0) * 100),
+          closingBalancePaise: walletBalanceAfterPaise,
+          openingBalancePaise: walletBalanceBeforePaise,
+          isCredit: false,
+        });
+      } catch (err) {
+        console.error('Failed to emit real-time event for wallet settlement:', err);
+      }
 
       console.log('\n====================================================');
       console.log('[WALLET_SETTLEMENT_SUCCESS]');
@@ -467,6 +551,44 @@ class WalletService {
     lockedTxn.completedAt = lockedTxn.completedAt || new Date();
     await lockedTxn.save();
 
+    // Update Transaction (globalTransaction) closingBalancePaise if present
+    const Transaction = require('../../models/Transaction');
+    await Transaction.updateOne(
+      { referenceId: orderId },
+      { 
+        closingBalancePaise: walletBalanceAfterPaise,
+        status: 'success',
+        payableAmountPaise: netDebitPaise,
+      }
+    ).catch(() => {});
+
+    try {
+      realtimeService.emitWalletUpdate(userId, {
+        operationType: 'RECHARGE_DEBIT',
+        walletBalancePaise: walletBalanceAfterPaise,
+        holdAmountPaise: walletAfterDoc.onHoldPaise,
+        availablePaise: Math.max(0, walletBalanceAfterPaise - (walletAfterDoc.onHoldPaise || 0)),
+        transactionId: lockedTxn._id,
+        referenceId: orderId,
+      });
+      realtimeService.emitTransactionUpdate(userId, {
+        operationType: 'RECHARGE_SETTLED',
+        transactionId: lockedTxn._id,
+        referenceId: orderId,
+        status: 'success',
+        serviceType: lockedTxn.serviceType || 'mobile_recharge',
+        amountPaise: netDebitPaise,
+        grossAmountPaise: lockedTxn.grossAmountPaise || Math.round((lockedTxn.amount || 0) * 100),
+        netDebitPaise,
+        commissionEarnedPaise: lockedTxn.commissionAmountPaise || Math.round((lockedTxn.commissionAmount || 0) * 100),
+        closingBalancePaise: walletBalanceAfterPaise,
+        openingBalancePaise: walletBalanceBeforePaise,
+        isCredit: false,
+      });
+    } catch (err) {
+      console.error('Failed to emit real-time event for atomic settlement:', err);
+    }
+
     return {
       success: true,
       alreadySettled: false,
@@ -528,6 +650,34 @@ class WalletService {
     await txn.save();
 
     console.log(`[WALLET HOLD RELEASED] orderId=${orderId} userId=${userId} releasedPaise=${releasePaise}`);
+
+    try {
+      const freshWallet = await Wallet.findOne({ userId }).lean();
+      if (freshWallet) {
+        const bal = Math.round(freshWallet.balancePaise || 0);
+        const hold = Math.round(freshWallet.onHoldPaise || 0);
+        realtimeService.emitWalletUpdate(userId, {
+          operationType: 'HOLD_RELEASE',
+          walletBalancePaise: bal,
+          holdAmountPaise: hold,
+          availablePaise: Math.max(0, bal - hold),
+          transactionId: txn._id,
+          referenceId: orderId,
+        });
+        realtimeService.emitTransactionUpdate(userId, {
+          operationType: 'RECHARGE_FAILED',
+          transactionId: txn._id,
+          referenceId: orderId,
+          status: 'failed',
+          serviceType: txn.serviceType || 'mobile_recharge',
+          amountPaise: txn.amountPaise || Math.round((txn.amount || 0) * 100),
+          isCredit: false,
+        });
+      }
+    } catch (err) {
+      console.error('Failed to emit real-time event for hold release:', err);
+    }
+
     return true;
   }
 
@@ -563,6 +713,21 @@ class WalletService {
     if (actualRelease > 0) {
       await Wallet.updateOne({ userId }, { $inc: { onHoldPaise: -actualRelease } });
     }
+
+    try {
+      const freshWallet = await Wallet.findOne({ userId }).lean();
+      if (freshWallet) {
+        const bal = Math.round(freshWallet.balancePaise || 0);
+        const hold = Math.round(freshWallet.onHoldPaise || 0);
+        realtimeService.emitWalletUpdate(userId, {
+          operationType: 'HOLD_RELEASE',
+          walletBalancePaise: bal,
+          holdAmountPaise: hold,
+          availablePaise: Math.max(0, bal - hold),
+        });
+      }
+    } catch (e) {}
+
     return true;
   }
 
@@ -602,6 +767,29 @@ class WalletService {
       if (err.code !== 11000) {
         console.error('[WALLET SERVICE] Ledger creation error in addBalance:', err);
       }
+    }
+
+    try {
+      const bal = balanceAfterPaise;
+      const hold = Math.round(wallet.onHoldPaise || 0);
+      realtimeService.emitWalletUpdate(userId, {
+        operationType: refType,
+        walletBalancePaise: bal,
+        holdAmountPaise: hold,
+        availablePaise: Math.max(0, bal - hold),
+        referenceId: refId,
+        reason: desc,
+      });
+      realtimeService.emitTransactionUpdate(userId, {
+        operationType: refType,
+        referenceId: refId,
+        status: 'success',
+        serviceType: refType === 'REFUND' ? 'refund' : 'wallet_topup',
+        amountPaise,
+        isCredit: true,
+      });
+    } catch (err) {
+      console.error('Failed to emit real-time event for addBalance:', err);
     }
 
     return {

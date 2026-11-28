@@ -62,15 +62,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       return;
     }
 
-    ref.invalidate(walletBalanceProvider);
-    ref.invalidate(recentTransactionsProvider);
-    ref.invalidate(earningsSummaryProvider);
     ref.invalidate(activeCommissionSlabsProvider);
-    // Wait for all to complete
     await Future.wait([
-      ref.read(walletBalanceProvider.future).catchError((Object error) => throw error),
-      ref.read(recentTransactionsProvider.future).catchError((Object error) => throw error),
-      ref.read(earningsSummaryProvider.future).catchError((_) => <String, dynamic>{}),
+      ref.read(walletSyncManagerProvider).syncAuthoritativeData(),
       ref.read(activeCommissionSlabsProvider.future).catchError((Object error) => <CommissionSlab>[]),
     ]).catchError((Object error) => <Object>[]);
   }
@@ -1175,7 +1169,10 @@ class _RecentTransactionsList extends ConsumerWidget {
           );
         }
         return Column(
-          children: txns.take(4).map((txn) => _TransactionTile(txn: txn)).toList(),
+          children: txns.take(4).map<Widget>((txn) => _TransactionTile(
+            key: ValueKey(txn.id.isNotEmpty ? txn.id : txn.referenceId),
+            txn: txn,
+          )).toList(),
         );
       },
     );
@@ -1183,7 +1180,7 @@ class _RecentTransactionsList extends ConsumerWidget {
 }
 
 class _TransactionTile extends StatelessWidget {
-  const _TransactionTile({required this.txn});
+  const _TransactionTile({super.key, required this.txn});
   final WalletTransaction txn;
 
   @override
@@ -1248,7 +1245,13 @@ class _TransactionTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: () {}, // Can navigate to details in future
+            onTap: () {
+              context.pushNamed(
+                'transaction-detail',
+                pathParameters: {'txnId': txn.id},
+                extra: txn,
+              );
+            },
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Row(

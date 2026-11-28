@@ -5,6 +5,7 @@ const Transaction = require('../models/Transaction');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const Notification = require('../models/Notification');
 const notificationService = require('../services/notification.service');
+const realtimeService = require('../services/realtime.service');
 
 /**
  * @desc    Credit retailer wallet manually (Admin Only)
@@ -157,6 +158,31 @@ const creditRetailerWallet = async (req, res, next) => {
       });
     } catch (err) {
       console.error('Failed to create notification for admin credit:', err);
+    }
+
+    // 9. Real-time automatic wallet & transaction synchronization
+    try {
+      realtimeService.emitWalletUpdate(retailerUser._id, {
+        operationType: 'ADMIN_CREDIT',
+        walletBalancePaise: newBalancePaise,
+        holdAmountPaise: updatedWallet.onHoldPaise || 0,
+        availablePaise: Math.max(0, newBalancePaise - (updatedWallet.onHoldPaise || 0)),
+        transactionId: transaction._id,
+        referenceId: effectiveRefId,
+        reason: remarkText,
+      });
+
+      realtimeService.emitTransactionUpdate(retailerUser._id, {
+        operationType: 'ADMIN_CREDIT',
+        transactionId: transaction._id,
+        referenceId: effectiveRefId,
+        status: 'success',
+        serviceType: 'admin_credit',
+        amountPaise: parsedPaise,
+        isCredit: true,
+      });
+    } catch (err) {
+      console.error('Failed to emit real-time event for admin credit:', err);
     }
 
     return res.status(200).json({
@@ -504,6 +530,44 @@ const debitRetailerWallet = async (req, res, next) => {
       remark: remarkText,
       referenceId: effectiveRefId,
     });
+
+    // 8. Create Notification for retailer via Central Notification Service
+    try {
+      notificationService.notifyWalletDebit({
+        userId: retailerUser._id,
+        amount: amountRupeesVal,
+        payableAmount: amountRupeesVal,
+        reason: remarkText,
+        referenceId: effectiveRefId,
+      });
+    } catch (err) {
+      console.error('Failed to create notification for admin debit:', err);
+    }
+
+    // 9. Real-time automatic wallet & transaction synchronization
+    try {
+      realtimeService.emitWalletUpdate(retailerUser._id, {
+        operationType: 'ADMIN_DEBIT',
+        walletBalancePaise: newBalancePaise,
+        holdAmountPaise: updatedWallet.onHoldPaise || 0,
+        availablePaise: Math.max(0, newBalancePaise - (updatedWallet.onHoldPaise || 0)),
+        transactionId: transaction._id,
+        referenceId: effectiveRefId,
+        reason: remarkText,
+      });
+
+      realtimeService.emitTransactionUpdate(retailerUser._id, {
+        operationType: 'ADMIN_DEBIT',
+        transactionId: transaction._id,
+        referenceId: effectiveRefId,
+        status: 'success',
+        serviceType: 'admin_debit',
+        amountPaise: parsedPaise,
+        isCredit: false,
+      });
+    } catch (err) {
+      console.error('Failed to emit real-time event for admin debit:', err);
+    }
 
     return res.status(200).json({
       success: true,

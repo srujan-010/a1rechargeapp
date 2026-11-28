@@ -59,6 +59,20 @@ class PlanApiService {
     }
   }
 
+  List<MobilePlan> _filterAndDeduplicatePlans(List<MobilePlan> rawPlans) {
+    final List<MobilePlan> result = [];
+    final Set<String> seen = {};
+
+    for (final p in rawPlans) {
+      if (!p.isActive) continue;
+      final key = '${p.rs ?? ""}|${p.validity ?? ""}|${p.desc ?? ""}';
+      if (seen.add(key)) {
+        result.add(p);
+      }
+    }
+    return result;
+  }
+
   Future<List<PlanCategory>> fetchMobilePlans(String operatorCode, String circleCode) async {
     try {
       final response = await apiClient.get<dynamic>(
@@ -77,7 +91,8 @@ class PlanApiService {
 
       if (decoded is List) {
         if (decoded.isEmpty) throw PlanApiException('No plans available', 'Empty Plans');
-        final plans = decoded.map((json) => MobilePlan.fromJson(json as Map<String, dynamic>)).toList();
+        final rawPlans = decoded.map((json) => MobilePlan.fromJson(json as Map<String, dynamic>)).toList();
+        final plans = _filterAndDeduplicatePlans(rawPlans);
         return [PlanCategory(name: '⭐ All Plans', plans: plans)];
       }
       
@@ -90,16 +105,22 @@ class PlanApiService {
             if (entry.value is List) {
               final categoryList = entry.value as List;
               if (categoryList.isNotEmpty) {
-                final plans = categoryList.map((json) => MobilePlan.fromJson(json as Map<String, dynamic>)).toList();
-                categories.add(PlanCategory(name: entry.key, plans: plans));
+                final rawPlans = categoryList.map((json) => MobilePlan.fromJson(json as Map<String, dynamic>, category: entry.key)).toList();
+                final plans = _filterAndDeduplicatePlans(rawPlans);
+                if (plans.isNotEmpty) {
+                  categories.add(PlanCategory(name: entry.key, plans: plans));
+                }
               }
             }
           }
         } else {
           final List<dynamic> data = decoded['data'] ?? decoded['DATA'] ?? decoded['records'] ?? decoded['plans'] ?? [];
           if (data.isNotEmpty) {
-            final plans = data.map((json) => MobilePlan.fromJson(json as Map<String, dynamic>)).toList();
-            categories.add(PlanCategory(name: '⭐ All Plans', plans: plans));
+            final rawPlans = data.map((json) => MobilePlan.fromJson(json as Map<String, dynamic>)).toList();
+            final plans = _filterAndDeduplicatePlans(rawPlans);
+            if (plans.isNotEmpty) {
+              categories.add(PlanCategory(name: '⭐ All Plans', plans: plans));
+            }
           }
         }
         

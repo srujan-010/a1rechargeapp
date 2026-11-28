@@ -10,10 +10,11 @@ class PlanCategory {
   });
 
   factory PlanCategory.fromJson(Map<String, dynamic> json) {
+    final catName = json['name']?.toString() ?? '';
     return PlanCategory(
-      name: json['name']?.toString() ?? '',
+      name: catName,
       plans: (json['plans'] as List<dynamic>?)
-              ?.map((p) => MobilePlan.fromJson(Map<String, dynamic>.from(p as Map)))
+              ?.map((p) => MobilePlan.fromJson(Map<String, dynamic>.from(p as Map), category: catName))
               .toList() ??
           [],
     );

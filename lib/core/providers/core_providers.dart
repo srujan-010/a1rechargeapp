@@ -4,7 +4,14 @@ import '../models/api_response.dart';
 import '../services/api_client.dart';
 import '../services/secure_storage_service.dart';
 import '../services/local_cache_service.dart';
+import '../services/connectivity_service.dart';
+import '../services/wallet_sync_manager.dart';
 import '../utils/logger.dart';
+
+/// 0. Connectivity Service Provider
+final connectivityServiceProvider = Provider<ConnectivityService>((ref) {
+  return ConnectivityService();
+});
 
 /// 1. Secure Storage Provider
 final secureStorageProvider = Provider<SecureStorageService>((ref) {
@@ -14,6 +21,13 @@ final secureStorageProvider = Provider<SecureStorageService>((ref) {
 /// 2. API Client Provider
 final apiClientProvider = Provider<ApiClient>((ref) {
   return ApiClient(secureStorage: ref.watch(secureStorageProvider));
+});
+
+/// 2b. Central Real-time Wallet Synchronization Manager Provider
+final walletSyncManagerProvider = Provider<WalletSyncManager>((ref) {
+  final manager = WalletSyncManager(ref: ref);
+  ref.onDispose(() => manager.dispose());
+  return manager;
 });
 
 /// 3. Fast Local JWT Validation Provider (Non-network)

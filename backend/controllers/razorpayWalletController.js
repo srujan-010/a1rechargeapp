@@ -7,6 +7,7 @@ const Transaction = require('../models/Transaction');
 const WalletFundingTransaction = require('../models/WalletFundingTransaction');
 const Notification = require('../models/Notification');
 const notificationService = require('../services/notification.service');
+const realtimeService = require('../services/realtime.service');
 const { isRazorpayEnabled, getRazorpayKeyId } = require('../config/walletConfig');
 const reviewerService = require('../services/reviewer.service');
 
@@ -355,6 +356,30 @@ const verifyPayment = async (req, res, next) => {
 
     console.log(`[WALLET] Credit Completed\nuserId: ${req.user._id}\namount: ${wft.amountRupees}\nwalletBefore: ${walletBeforeRupees}\nwalletAfter: ${walletAfterRupees}\nledgerId: ${ledger._id}`);
 
+    // Real-time automatic wallet & transaction synchronization
+    try {
+      realtimeService.emitWalletUpdate(req.user._id, {
+        operationType: 'UPI_TOPUP',
+        walletBalancePaise: newBalancePaise,
+        holdAmountPaise: updatedWallet.onHoldPaise || 0,
+        availablePaise: Math.max(0, newBalancePaise - (updatedWallet.onHoldPaise || 0)),
+        transactionId: transaction._id,
+        referenceId: wft.internalTransactionId,
+      });
+
+      realtimeService.emitTransactionUpdate(req.user._id, {
+        operationType: 'UPI_TOPUP',
+        transactionId: transaction._id,
+        referenceId: wft.internalTransactionId,
+        status: 'success',
+        serviceType: 'wallet_topup',
+        amountPaise: wft.amountPaise,
+        isCredit: true,
+      });
+    } catch (err) {
+      console.error('Failed to emit real-time event for UPI wallet top-up:', err);
+    }
+
     return res.status(200).json({
       success: true,
       message: 'Razorpay payment verified and wallet credited successfully',
@@ -469,6 +494,29 @@ const handleWebhook = async (req, res, next) => {
         await wft.save();
 
         console.log(`[RAZORPAY WEBHOOK CREDIT SUCCESS] InternalTxID: ${wft.internalTransactionId}`);
+
+        try {
+          realtimeService.emitWalletUpdate(wft.userId, {
+            operationType: 'UPI_TOPUP',
+            walletBalancePaise: newBalancePaise,
+            holdAmountPaise: updatedWallet.onHoldPaise || 0,
+            availablePaise: Math.max(0, newBalancePaise - (updatedWallet.onHoldPaise || 0)),
+            transactionId: String(wft.internalTransactionId),
+            referenceId: wft.internalTransactionId,
+          });
+
+          realtimeService.emitTransactionUpdate(wft.userId, {
+            operationType: 'UPI_TOPUP',
+            transactionId: String(wft.internalTransactionId),
+            referenceId: wft.internalTransactionId,
+            status: 'success',
+            serviceType: 'wallet_topup',
+            amountPaise: wft.amountPaise,
+            isCredit: true,
+          });
+        } catch (err) {
+          console.error('Failed to emit real-time event for webhook wallet top-up:', err);
+        }
       }
     } else if (event === 'payment.failed') {
       const razorpayOrderId = entity?.order_id;

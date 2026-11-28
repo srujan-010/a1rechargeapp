@@ -19,6 +19,8 @@ import '../domain/models/operator.dart';
 
 import '../domain/models/circle.dart';
 import '../../../core/utils/operator_normalizer.dart';
+import '../../../core/utils/plan_category_normalizer.dart';
+import '../../../core/utils/plan_description_parser.dart';
 import 'widgets/recent_contacts_list.dart';
 
 class MobileRechargeScreen extends ConsumerStatefulWidget {
@@ -758,128 +760,303 @@ class _MobileRechargeScreenState extends ConsumerState<MobileRechargeScreen> {
 
                   // ── Premium Category Selector & Plans ──
                   if (hasOperator) ...[
-                    // Search Bar
+                    // Search & Filter Bar
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
-                        child: TextField(
-                          controller: _searchController,
-                                  decoration: InputDecoration(
-                                    hintText: 'Search ₹299, 2GB/day, Netflix...',
-                                    hintStyle: TextStyle(color: AppColors.textHint, fontSize: 14),
-                                    prefixIcon: const Icon(Icons.search, color: AppColors.textSecondary),
-                                    suffixIcon: _searchQuery.isNotEmpty 
-                                      ? IconButton(icon: const Icon(Icons.clear, size: 18), onPressed: () => setState(() { _searchController.clear(); _searchQuery = ''; }))
-                                      : null,
-                                    filled: true,
-                                    fillColor: Colors.white,
-                                    contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.lg), borderSide: BorderSide(color: AppColors.border.withValues(alpha: 0.3))),
-                                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.lg), borderSide: BorderSide(color: AppColors.border.withValues(alpha: 0.3))),
-                                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.lg), borderSide: const BorderSide(color: AppColors.primaryBlue)),
-                                  ),
-                                  onChanged: (val) => setState(() => _searchQuery = val.toLowerCase()),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                key: const Key('plans_search_field'),
+                                controller: _searchController,
+                                decoration: InputDecoration(
+                                  hintText: 'Search ₹399, 2GB/day, Hotstar...',
+                                  hintStyle: const TextStyle(color: AppColors.textHint, fontSize: 14),
+                                  prefixIcon: const Icon(Icons.search, color: AppColors.textSecondary),
+                                  suffixIcon: _searchQuery.isNotEmpty 
+                                    ? IconButton(
+                                        icon: const Icon(Icons.clear, size: 18), 
+                                        onPressed: () => setState(() { _searchController.clear(); _searchQuery = ''; }),
+                                      )
+                                    : null,
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.lg), borderSide: BorderSide(color: AppColors.border.withValues(alpha: 0.3))),
+                                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.lg), borderSide: BorderSide(color: AppColors.border.withValues(alpha: 0.3))),
+                                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.lg), borderSide: const BorderSide(color: AppColors.primaryBlue)),
                                 ),
+                                onChanged: (val) => setState(() => _searchQuery = val.toLowerCase().trim()),
                               ),
                             ),
+                          ],
+                        ),
+                      ),
+                    ),
 
-                              Consumer(
+                    Consumer(
+                      builder: (context, ref, child) {
+                        final operator = state.operator;
+                        final circle = state.circle;
+                        if (operator == null || circle == null) {
+                          return const SliverToBoxAdapter(child: SizedBox());
+                        }
+                        
+                        final operatorId = (operator.shortCode != null && operator.shortCode!.isNotEmpty) ? operator.shortCode! : operator.id;
+                        final circleId = circle.code.isNotEmpty ? circle.code : circle.id;
+                        
+                        if (operatorId.isEmpty || circleId.isEmpty) {
+                          return const SliverToBoxAdapter(
+                            child: Padding(
+                              padding: EdgeInsets.all(AppSpacing.lg),
+                              child: Text(
+                                'Please select an Operator and Circle to view plans.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: AppColors.textSecondary),
+                              ),
+                            ),
+                          );
+                        }
+                        
+                        final plansAsync = ref.watch(plansProvider((operatorId: operatorId, circle: circleId, serviceType: operator.type.name)));
+                      
+                        return plansAsync.when(
+                          loading: () => SliverList(
+                            delegate: SliverChildBuilderDelegate(
+                              (context, index) => const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 8),
+                                child: SkeletonBox(width: double.infinity, height: 150, borderRadius: 18),
+                              ),
+                              childCount: 5,
+                            ),
+                          ),
+                          error: (err, _) => SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.all(AppSpacing.xxl),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(Icons.cloud_off_rounded, size: 48, color: AppColors.textHint),
+                                  const SizedBox(height: AppSpacing.md),
+                                  const Text(
+                                    'Unable to load plans',
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textPrimary),
+                                  ),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Text(
+                                    err.toString(),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                                  ),
+                                  const SizedBox(height: AppSpacing.lg),
+                                  ElevatedButton.icon(
+                                    onPressed: () => ref.refresh(plansProvider((operatorId: operatorId, circle: circleId, serviceType: operator.type.name))),
+                                    icon: const Icon(Icons.refresh, size: 18),
+                                    label: const Text('Retry'),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.primaryBlue,
+                                      foregroundColor: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          data: (allCategories) {
+                            // 1. Separate category map (for normal browsing) & deduplicated global plans (for search)
+                            final categoriesMap = <String, List<MobilePlan>>{};
+                            final activeCategories = <String>[];
+                            final uniquePlansMap = <String, _PlanWithCategories>{};
 
-                                builder: (context, ref, child) {
-                                  final operator = state.operator;
-                                  final circle = state.circle;
-                                  if (operator == null || circle == null) {
-                                    return const SliverToBoxAdapter(child: SizedBox());
-                                  }
-                                  
-                                  final operatorId = operator.shortCode ?? operator.id;
-                                  final circleId = circle.code ?? circle.id;
-                                  
-                                  if (operatorId.isEmpty || circleId.isEmpty) {
-                                    return const SliverToBoxAdapter(
-                                      child: Padding(
-                                        padding: EdgeInsets.all(AppSpacing.lg),
-                                        child: Text(
-                                          'Please select an Operator and Circle to view plans.',
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(color: AppColors.textSecondary),
-                                        ),
-                                      ),
+                            for (final category in allCategories) {
+                              final normCategoryName = PlanCategoryNormalizer.normalize(category.name);
+                              final activePlans = category.plans
+                                  .where((p) => p.isActive)
+                                  .map((p) => p.category == null ? p.copyWithCategory(category.name) : p)
+                                  .toList();
+
+                              if (activePlans.isNotEmpty) {
+                                if (categoriesMap.containsKey(normCategoryName)) {
+                                  categoriesMap[normCategoryName]!.addAll(activePlans);
+                                } else {
+                                  activeCategories.add(normCategoryName);
+                                  categoriesMap[normCategoryName] = List.from(activePlans);
+                                }
+
+                                for (final p in activePlans) {
+                                  final key = _planDeduplicationKey(p);
+                                  if (uniquePlansMap.containsKey(key)) {
+                                    if (!uniquePlansMap[key]!.categories.contains(normCategoryName)) {
+                                      uniquePlansMap[key]!.categories.add(normCategoryName);
+                                    }
+                                  } else {
+                                    uniquePlansMap[key] = _PlanWithCategories(
+                                      plan: p,
+                                      categories: [normCategoryName],
                                     );
                                   }
-                                  
-                                  final plansAsync = ref.watch(plansProvider((operatorId: operatorId, circle: circleId, serviceType: operator.type.name)));
-                                
-                                return plansAsync.when(
-                                  loading: () => SliverList(
-                                    delegate: SliverChildBuilderDelegate(
-                                      (context, index) => const Padding(
-                                        padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 6),
-                                        child: SkeletonBox(width: double.infinity, height: 160, borderRadius: 12),
+                                }
+                              }
+                            }
+
+                            if (activeCategories.isEmpty) {
+                              return const SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: EdgeInsets.all(AppSpacing.xxl),
+                                  child: Column(
+                                    children: [
+                                      Icon(Icons.search_off_rounded, size: 48, color: AppColors.textHint),
+                                      SizedBox(height: AppSpacing.md),
+                                      Text(
+                                        'No plans available',
+                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textPrimary),
                                       ),
-                                      childCount: 4,
+                                      SizedBox(height: AppSpacing.xs),
+                                      Text(
+                                        'Try searching for another amount or category.',
+                                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }
+
+                            // Auto-select first category if current invalid
+                            if (!activeCategories.contains(_selectedCategory)) {
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted) setState(() => _selectedCategory = activeCategories.first);
+                              });
+                            }
+
+                            final isSearching = _searchQuery.isNotEmpty;
+
+                            if (isSearching) {
+                              // ── STATE B: GLOBAL MULTI-CATEGORY SEARCH ──
+                              final query = _searchQuery;
+                              final compactQuery = query.replaceAll(' ', '');
+
+                              final matchingEntries = uniquePlansMap.values.where((entry) {
+                                return _calculatePlanSearchRank(entry.plan, entry.categories, query, compactQuery) < 999;
+                              }).toList();
+
+                              // Deterministic ranking: Exact price match first, then data/validity, then others
+                              matchingEntries.sort((a, b) {
+                                final rankA = _calculatePlanSearchRank(a.plan, a.categories, query, compactQuery);
+                                final rankB = _calculatePlanSearchRank(b.plan, b.categories, query, compactQuery);
+                                if (rankA != rankB) return rankA.compareTo(rankB);
+
+                                final priceA = double.tryParse(a.plan.rs ?? '0') ?? 0;
+                                final priceB = double.tryParse(b.plan.rs ?? '0') ?? 0;
+                                return priceA.compareTo(priceB);
+                              });
+
+                              return SliverMainAxisGroup(
+                                slivers: [
+                                  SliverToBoxAdapter(
+                                    child: _SearchResultsHeader(
+                                      query: query,
+                                      count: matchingEntries.length,
+                                      onClear: () {
+                                        setState(() {
+                                          _searchController.clear();
+                                          _searchQuery = '';
+                                        });
+                                      },
                                     ),
                                   ),
-                                  error: (err, _) => SliverToBoxAdapter(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(AppSpacing.lg),
-                                      child: Text('Failed to load plans: $err', style: const TextStyle(color: AppColors.error)),
+                                  if (matchingEntries.isEmpty)
+                                    SliverToBoxAdapter(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(AppSpacing.xxl),
+                                        child: Column(
+                                          children: [
+                                            const Icon(Icons.search_off_rounded, size: 48, color: AppColors.textHint),
+                                            const SizedBox(height: AppSpacing.md),
+                                            Text(
+                                              'No plans found for "$query"',
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textPrimary),
+                                            ),
+                                            const SizedBox(height: AppSpacing.xs),
+                                            const Text(
+                                              'Try another amount, data allowance, or benefit.',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                                            ),
+                                            const SizedBox(height: AppSpacing.lg),
+                                            OutlinedButton(
+                                              onPressed: () {
+                                                setState(() {
+                                                  _searchController.clear();
+                                                  _searchQuery = '';
+                                                });
+                                              },
+                                              style: OutlinedButton.styleFrom(
+                                                foregroundColor: AppColors.primaryBlue,
+                                                side: const BorderSide(color: AppColors.primaryBlue),
+                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                              ),
+                                              child: const Text('Clear Search'),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    SliverPadding(
+                                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                                      sliver: SliverList(
+                                        delegate: SliverChildBuilderDelegate(
+                                          (context, index) {
+                                            final entry = matchingEntries[index];
+                                            final plan = entry.plan;
+                                            final isSelected = _isSamePlan(state.selectedPlan, plan);
+                                            final primaryCategory = entry.categories.isNotEmpty ? entry.categories.first : _selectedCategory;
+
+                                            return Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 6),
+                                              child: _PremiumPlanCard(
+                                                plan: plan,
+                                                isSelected: isSelected,
+                                                categoryBadges: entry.categories,
+                                                onTap: () => ref.read(rechargeFlowProvider.notifier).setPlan(plan, categoryName: primaryCategory),
+                                                onDetailsTap: () {
+                                                  showModalBottomSheet(
+                                                    context: context,
+                                                    isScrollControlled: true,
+                                                    backgroundColor: Colors.transparent,
+                                                    builder: (context) => _PlanDetailsSheet(
+                                                      plan: plan,
+                                                      operatorName: operator.name,
+                                                      circleName: circle.state,
+                                                      onRecharge: () {
+                                                        Navigator.pop(context);
+                                                        ref.read(rechargeFlowProvider.notifier).setPlan(plan, categoryName: primaryCategory);
+                                                        context.push(RouteNames.rechargeConfirm);
+                                                      },
+                                                    ),
+                                                  );
+                                                },
+                                              ),
+                                            );
+                                          },
+                                          childCount: matchingEntries.length,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                  data: (allCategories) {
-                                    debugPrint('\n========== PLANS DEBUG ==========');
-                                    debugPrint('inside build()');
-                                    debugPrint('plansProvider returned ${allCategories.length} categories');
+                                ],
+                              );
+                            }
 
-                                    // Categorize dynamically based on actual API response and filtering
-                                    final categoriesMap = <String, List<MobilePlan>>{};
-                                    final activeCategories = <String>[];
-                                    
-                                    final searchQuery = _searchController.text.toLowerCase().trim();
-                                    
-                                    for (final category in allCategories) {
-                                      var plans = category.plans;
-                                      
-                                      // Apply Search
-                                      if (searchQuery.isNotEmpty) {
-                                        plans = plans.where((p) {
-                                          final amountStr = (double.tryParse(p.rs ?? '0') ?? 0).toString();
-                                          return amountStr.contains(searchQuery) ||
-                                                 (p.desc ?? '').toLowerCase().contains(searchQuery) ||
-                                                 (p.validity ?? '').toLowerCase().contains(searchQuery);
-                                        }).toList();
-                                      }
-
-                                       if (plans.isNotEmpty) {
-
-                                        activeCategories.add(category.name);
-                                        categoriesMap[category.name] = plans;
-                                      }
-                                    }
-
-                                    if (activeCategories.isEmpty) {
-                                       return SliverToBoxAdapter(
-                                         child: Padding(
-                                           padding: const EdgeInsets.all(AppSpacing.lg),
-                                           child: const Center(child: Text('No plans match your search.')),
-                                         ),
-                                       );
-                                    }
-
-                                    // Auto-select first category if current is invalid
-                                    if (!activeCategories.contains(_selectedCategory)) {
-                                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                                        if (mounted) setState(() => _selectedCategory = activeCategories.first);
-                                      });
-                                    }
-
-                                    final selectedPlans = categoriesMap[_selectedCategory] ?? [];
+                            // ── STATE A: NORMAL CATEGORY BROWSING (Search is empty) ──
+                            final selectedPlans = categoriesMap[_selectedCategory] ?? [];
 
                             return SliverMainAxisGroup(
                               slivers: [
-                                SliverPersistentHeader(
-                                  pinned: true,
-                                  delegate: _CategorySelectorDelegate(
+                                SliverToBoxAdapter(
+                                  child: _CategorySelectorRow(
                                     categories: activeCategories,
                                     categoriesMap: categoriesMap,
                                     selectedCategory: _selectedCategory,
@@ -895,8 +1072,7 @@ class _MobileRechargeScreenState extends ConsumerState<MobileRechargeScreen> {
                                         final isSelected = _isSamePlan(state.selectedPlan, plan);
                                         
                                         return Padding(
-
-                                          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 8),
+                                          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 6),
                                           child: _PremiumPlanCard(
                                             plan: plan,
                                             isSelected: isSelected,
@@ -906,10 +1082,16 @@ class _MobileRechargeScreenState extends ConsumerState<MobileRechargeScreen> {
                                                 context: context,
                                                 isScrollControlled: true,
                                                 backgroundColor: Colors.transparent,
-                                                builder: (context) => _PlanDetailsSheet(plan: plan, onRecharge: () {
-                                                  Navigator.pop(context);
-                                                  ref.read(rechargeFlowProvider.notifier).setPlan(plan, categoryName: _selectedCategory);
-                                                }),
+                                                builder: (context) => _PlanDetailsSheet(
+                                                  plan: plan,
+                                                  operatorName: operator.name,
+                                                  circleName: circle.state,
+                                                  onRecharge: () {
+                                                    Navigator.pop(context);
+                                                    ref.read(rechargeFlowProvider.notifier).setPlan(plan, categoryName: _selectedCategory);
+                                                    context.push(RouteNames.rechargeConfirm);
+                                                  },
+                                                ),
                                               );
                                             },
                                           ),
@@ -938,7 +1120,7 @@ class _MobileRechargeScreenState extends ConsumerState<MobileRechargeScreen> {
                   color: Colors.white,
                   boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 15, offset: const Offset(0, -5))],
                 ),
-                padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.xl), // Extra padding at bottom for safe area
+                padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.xl),
                 child: SafeArea(
                   top: false,
                   child: Row(
@@ -988,8 +1170,8 @@ class _MobileRechargeScreenState extends ConsumerState<MobileRechargeScreen> {
 }
 }
 
-class _CategorySelectorDelegate extends SliverPersistentHeaderDelegate {
-  _CategorySelectorDelegate({
+class _CategorySelectorRow extends StatelessWidget {
+  const _CategorySelectorRow({
     required this.categories,
     required this.categoriesMap,
     required this.selectedCategory,
@@ -1002,87 +1184,76 @@ class _CategorySelectorDelegate extends SliverPersistentHeaderDelegate {
   final ValueChanged<String> onSelected;
 
   @override
-  double get minExtent => 70;
-  @override
-  double get maxExtent => 70;
-
-  @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+  Widget build(BuildContext context) {
     return Container(
       color: AppColors.background,
-      alignment: Alignment.centerLeft,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 15),
+      child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        itemCount: categories.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final cat = categories[index];
-          final count = categoriesMap[cat]?.length ?? 0;
-          final isSelected = cat == selectedCategory;
-          
-          return GestureDetector(
-            onTap: () => onSelected(cat),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              curve: Curves.easeInOut,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: isSelected ? AppColors.primaryBlue : Colors.white,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: isSelected ? AppColors.primaryBlue : AppColors.border.withValues(alpha: 0.5),
-                ),
-                boxShadow: isSelected 
-                  ? [BoxShadow(color: AppColors.primaryBlue.withValues(alpha: 0.3), blurRadius: 8, offset: const Offset(0, 3))]
-                  : [],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    cat,
-                    style: TextStyle(
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                      color: isSelected ? Colors.white : AppColors.textSecondary,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 8),
+        child: Row(
+          children: categories.map((cat) {
+            final count = categoriesMap[cat]?.length ?? 0;
+            final isSelected = cat == selectedCategory;
+
+            return Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              child: GestureDetector(
+                onTap: () => onSelected(cat),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isSelected ? AppColors.primaryBlue : Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: isSelected ? AppColors.primaryBlue : AppColors.border.withValues(alpha: 0.4),
                     ),
+                    boxShadow: isSelected 
+                      ? [BoxShadow(color: AppColors.primaryBlue.withValues(alpha: 0.25), blurRadius: 6, offset: const Offset(0, 2))]
+                      : [],
                   ),
-                  if (count > 0) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: isSelected ? Colors.white.withValues(alpha: 0.2) : AppColors.surfaceVariant,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        count.toString(),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        cat,
                         style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                           color: isSelected ? Colors.white : AppColors.textSecondary,
                         ),
                       ),
-                    ),
-                  ],
-                ],
+                      if (count > 0) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: isSelected ? Colors.white.withValues(alpha: 0.25) : AppColors.surfaceVariant,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            count.toString(),
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: isSelected ? Colors.white : AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ),
-          );
-        },
+            );
+          }).toList(),
+        ),
       ),
     );
-  }
-
-  @override
-  bool shouldRebuild(_CategorySelectorDelegate oldDelegate) {
-    return oldDelegate.selectedCategory != selectedCategory ||
-           oldDelegate.categories != categories;
   }
 }
 
 bool _isSamePlan(MobilePlan? selected, MobilePlan cardPlan) {
-
   if (selected == null) return false;
   if (selected.id.isNotEmpty && cardPlan.id.isNotEmpty) {
     return selected.id == cardPlan.id;
@@ -1094,144 +1265,637 @@ bool _isSamePlan(MobilePlan? selected, MobilePlan cardPlan) {
       (selected.desc ?? '') == (cardPlan.desc ?? '');
 }
 
-class _PremiumPlanCard extends StatelessWidget {
-  const _PremiumPlanCard({
+class _PlanWithCategories {
+  final MobilePlan plan;
+  final List<String> categories;
+
+  _PlanWithCategories({
+    required this.plan,
+    required this.categories,
+  });
+}
+
+String _planDeduplicationKey(MobilePlan plan) {
+  final id = plan.id.trim();
+  final rs = (plan.rs ?? '').trim();
+  final val = (plan.validity ?? '').trim().toLowerCase();
+  final desc = (plan.desc ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  if (id.isNotEmpty) {
+    return '${id}_${rs}_${val}_$desc';
+  }
+  return '${rs}_${val}_$desc';
+}
+
+int _calculatePlanSearchRank(MobilePlan plan, List<String> categories, String query, String compactQuery) {
+  final rs = (plan.rs ?? '').trim().toLowerCase();
+  final queryNum = query.replaceAll(RegExp(r'[^\d.]'), '');
+
+  // 1. Exact price match gets top priority
+  if (rs == query || (queryNum.isNotEmpty && rs == queryNum)) {
+    return 1;
+  }
+
+  // 2. Price starts with query
+  if (rs.startsWith(query) || (queryNum.isNotEmpty && rs.startsWith(queryNum))) {
+    return 2;
+  }
+
+  final parsed = plan.parsedDetails;
+
+  // 2b. Exact match on Talktime (raw or display)
+  if (parsed.isTopUp) {
+    if (parsed.talktimeRaw != null && (parsed.talktimeRaw == query || parsed.talktimeRaw == queryNum)) {
+      return 2;
+    }
+    if (parsed.talktimeDisplay != null && (parsed.talktimeDisplay!.toLowerCase().contains(query.toLowerCase()))) {
+      return 2;
+    }
+  }
+
+  final data = (parsed.data ?? '').toLowerCase();
+  final compactData = data.replaceAll(' ', '');
+  final val = parsed.validityDisplay.toLowerCase();
+  final compactVal = val.replaceAll(' ', '');
+
+  // 3. Exact or prefix match on Data or Validity
+  if (data == query || compactData == compactQuery || (val.isNotEmpty && (val == query || compactVal == compactQuery))) {
+    return 3;
+  }
+  if (data.contains(query) || compactData.contains(compactQuery) || (val.isNotEmpty && (val.contains(query) || compactVal.contains(compactQuery)))) {
+    return 4;
+  }
+
+  // 4. Match in Benefits or Category names
+  if (parsed.benefits.any((b) => b.toLowerCase().contains(query) || b.toLowerCase().replaceAll(' ', '').contains(compactQuery)) ||
+      categories.any((c) => c.toLowerCase().contains(query) || c.toLowerCase().replaceAll(' ', '').contains(compactQuery))) {
+    return 5;
+  }
+
+  // 5. Match in Calls or SMS
+  if ((parsed.calls ?? '').toLowerCase().contains(query) ||
+      (parsed.sms ?? '').toLowerCase().contains(query)) {
+    return 6;
+  }
+
+  // 6. Match in raw description, summary, or talktime
+  final desc = (plan.desc ?? '').toLowerCase();
+  final compactDesc = desc.replaceAll(' ', '');
+  if (desc.contains(query) || compactDesc.contains(compactQuery) || 
+      (parsed.summary ?? '').toLowerCase().contains(query) ||
+      (parsed.talktimeRaw ?? '').contains(query) ||
+      (parsed.topUp ?? '').toLowerCase().contains(query)) {
+    return 7;
+  }
+
+  return 999;
+}
+
+class _SearchResultsHeader extends StatelessWidget {
+  final String query;
+  final int count;
+  final VoidCallback onClear;
+
+  const _SearchResultsHeader({
+    required this.query,
+    required this.count,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.background,
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 8, AppSpacing.lg, 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Search results for "$query"',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$count ${count == 1 ? "plan" : "plans"} found across all categories',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: onClear,
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.primaryBlue,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text(
+              'Clear',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlanHeader extends StatelessWidget {
+  final String price;
+  final bool isSelected;
+
+  const _PlanHeader({
+    required this.price,
+    this.isSelected = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Text(
+          '₹$price',
+          style: const TextStyle(
+            fontSize: 28,
+            fontWeight: FontWeight.bold,
+            color: AppColors.textPrimary,
+            letterSpacing: -0.5,
+          ),
+        ),
+        Icon(
+          Icons.arrow_forward_ios_rounded,
+          size: 14,
+          color: isSelected ? AppColors.primaryBlue : const Color(0xFF94A3B8),
+        ),
+      ],
+    );
+  }
+}
+
+class _TopUpPlanInfo extends StatelessWidget {
+  final ParsedPlanDetails parsed;
+
+  const _TopUpPlanInfo({required this.parsed});
+
+  @override
+  Widget build(BuildContext context) {
+    final talktime = parsed.talktimeDisplay ??
+        (parsed.topUp != null
+            ? (parsed.topUp!.startsWith('Rs') || parsed.topUp!.startsWith('₹')
+                ? parsed.topUp!
+                : '₹${parsed.topUp}')
+            : '—');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'TALKTIME',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF64748B),
+            letterSpacing: 0.5,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          talktime,
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: AppColors.textPrimary,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+  }
+}
+
+class _PlanPrimaryInfo extends StatelessWidget {
+  final ParsedPlanDetails parsed;
+
+  const _PlanPrimaryInfo({required this.parsed});
+
+  @override
+  Widget build(BuildContext context) {
+    String col1Label = 'DATA';
+    String col1Value = parsed.data ?? '—';
+
+    if (parsed.data == null && parsed.calls != null) {
+      col1Label = 'CALLS';
+      col1Value = parsed.calls!;
+    }
+
+    final col2Value = parsed.validityDisplay.isNotEmpty ? parsed.validityDisplay : '—';
+
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                col1Label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF64748B),
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                col1Value,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textPrimary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+        Container(
+          height: 32,
+          width: 1,
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          color: const Color(0xFFE2E8F0),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'VALIDITY',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF64748B),
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                col2Value,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textPrimary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PlanSecondaryInfo extends StatelessWidget {
+  final ParsedPlanDetails parsed;
+
+  const _PlanSecondaryInfo({required this.parsed});
+
+  @override
+  Widget build(BuildContext context) {
+    final callsText = parsed.calls;
+    final smsText = parsed.sms;
+
+    if (callsText == null && smsText == null) {
+      return const SizedBox.shrink();
+    }
+
+    final parts = <String>[];
+    if (callsText != null) {
+      if (parsed.callsDetail != null && parsed.callsDetail!.isNotEmpty) {
+        parts.add('$callsText (${parsed.callsDetail})');
+      } else {
+        parts.add(callsText);
+      }
+    }
+    if (smsText != null) {
+      parts.add(smsText);
+    }
+
+    return Text(
+      parts.join('  •  '),
+      style: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+        color: Color(0xFF475569),
+      ),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+class _PlanBenefitChips extends StatelessWidget {
+  final List<String> benefits;
+
+  const _PlanBenefitChips({required this.benefits});
+
+  @override
+  Widget build(BuildContext context) {
+    if (benefits.isEmpty) return const SizedBox.shrink();
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        ...benefits.take(3).map((benefit) {
+          Color chipBg = const Color(0xFFF3E8FF);
+          Color chipText = const Color(0xFF7E22CE);
+
+          if (benefit == 'Unlimited 5G') {
+            chipBg = const Color(0xFFDCFCE7);
+            chipText = const Color(0xFF15803D);
+          } else if (benefit == 'JioHotstar' || benefit == 'Netflix' || benefit == 'Amazon Prime') {
+            chipBg = const Color(0xFFEFF6FF);
+            chipText = AppColors.primaryBlue;
+          }
+
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: chipBg,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              benefit,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: chipText,
+              ),
+            ),
+          );
+        }),
+        if (benefits.length > 3)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              '+${benefits.length - 3} more',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF64748B),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _PlanSummary extends StatelessWidget {
+  final String? summary;
+
+  const _PlanSummary({this.summary});
+
+  @override
+  Widget build(BuildContext context) {
+    if (summary == null || summary!.trim().isEmpty) return const SizedBox.shrink();
+
+    return Text(
+      summary!,
+      style: const TextStyle(
+        fontSize: 12,
+        color: Color(0xFF64748B),
+        height: 1.3,
+      ),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+class _PlanActions extends StatelessWidget {
+  final bool isSelected;
+  final VoidCallback onDetailsTap;
+  final VoidCallback onRechargeTap;
+
+  const _PlanActions({
+    required this.isSelected,
+    required this.onDetailsTap,
+    required this.onRechargeTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Flexible(
+          child: InkWell(
+            onTap: onDetailsTap,
+            borderRadius: BorderRadius.circular(6),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      'View Details',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.primaryBlue,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  SizedBox(width: 4),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 14,
+                    color: AppColors.primaryBlue,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          height: 40,
+          child: ElevatedButton(
+            onPressed: onRechargeTap,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: isSelected ? AppColors.primaryBlue : Colors.white,
+              foregroundColor: isSelected ? Colors.white : AppColors.primaryBlue,
+              elevation: 0,
+              minimumSize: const Size(84, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: AppColors.primaryBlue, width: 1.5),
+              ),
+            ),
+            child: Text(
+              isSelected ? 'Selected' : 'Recharge',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+typedef _PremiumPlanCard = MobilePlanCard;
+
+class MobilePlanCard extends StatelessWidget {
+  const MobilePlanCard({
+    super.key,
     required this.plan,
     required this.isSelected,
     required this.onTap,
     required this.onDetailsTap,
+    this.categoryBadges,
   });
 
   final MobilePlan plan;
   final bool isSelected;
   final VoidCallback onTap;
   final VoidCallback onDetailsTap;
+  final List<String>? categoryBadges;
 
   @override
   Widget build(BuildContext context) {
-    final hasOtt = (plan.desc ?? '').toLowerCase().contains('hotstar') || (plan.desc ?? '').toLowerCase().contains('prime') || (plan.desc ?? '').toLowerCase().contains('netflix');
-    
-    // Calculate Rs/day
-    String? rsPerDay;
-    if ((plan.validity ?? '').toLowerCase().contains('day')) {
-      final daysMatch = RegExp(r'(\d+)').firstMatch(plan.validity ?? '');
-      if (daysMatch != null) {
-        final days = int.tryParse(daysMatch.group(1)!);
-        if (days != null && days > 0) {
-          final ppd = (double.tryParse(plan.rs ?? '0') ?? 0) / days;
-          rsPerDay = '\u20B9${ppd.toStringAsFixed(1)}/day';
-        }
-      }
-    }
+    final parsed = plan.parsedDetails;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
+    return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: isSelected ? const Color(0xFFEFF6FF) : Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        color: isSelected ? const Color(0xFFF8FAFC) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isSelected ? AppColors.primaryBlue : const Color(0xFFE2E8F0),
           width: isSelected ? 2.0 : 1.0,
         ),
-        boxShadow: isSelected 
-          ? [BoxShadow(color: AppColors.primaryBlue.withValues(alpha: 0.12), blurRadius: 10, offset: const Offset(0, 4))]
-          : [BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 4, offset: const Offset(0, 2))],
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(16),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Top Row: Price, Selected Checkmark, Action Button
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Text(
-                            '\u20B9${plan.rs ?? '0'}',
-                            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                          ),
-                          if (isSelected) ...[
-                            const SizedBox(width: 8),
-                            const Icon(
-                              Icons.check_circle_rounded,
-                              color: AppColors.primaryBlue,
-                              size: 22,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: 105,
-                      height: 38,
-                      child: ElevatedButton(
-                        onPressed: onTap,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isSelected ? AppColors.primaryBlue : Colors.white,
-                          foregroundColor: isSelected ? Colors.white : AppColors.primaryBlue,
-                          elevation: 0,
-                          padding: EdgeInsets.zero,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                            side: const BorderSide(color: AppColors.primaryBlue, width: 1.5),
-                          ),
-                        ),
-                        child: Text(isSelected ? 'Selected' : 'Recharge', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      ),
-                    ),
-                  ],
+                // 1. Plan Header: Price & arrow
+                _PlanHeader(
+                  price: plan.rs ?? '0',
+                  isSelected: isSelected,
                 ),
                 const SizedBox(height: 12),
 
-                
-                // Second Row: Compact Chips
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _InfoChip(icon: '🗓', text: plan.validity ?? 'NA'),
-                  ],
-                ),
-                
+                // 2. Primary Info: Top Up Info OR Standard Data & Validity Info
+                if (parsed.isTopUp)
+                  _TopUpPlanInfo(parsed: parsed)
+                else
+                  _PlanPrimaryInfo(parsed: parsed),
+
+                // 3. Secondary Info: Calls & SMS (only for non-top-up plans)
+                if (!parsed.isTopUp && (parsed.calls != null || parsed.sms != null)) ...[
+                  const SizedBox(height: 10),
+                  _PlanSecondaryInfo(parsed: parsed),
+                ],
+
+                // 4. Benefit Chips
+                if (parsed.benefits.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _PlanBenefitChips(benefits: parsed.benefits),
+                ],
+
+                // 5. Plan Summary Note (if any)
+                if (parsed.summary != null && parsed.summary!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  _PlanSummary(summary: parsed.summary),
+                ],
+
+                // 6. Category Badges (shown during search or when provided)
+                if (categoryBadges != null && categoryBadges!.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: categoryBadges!.map((cat) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: const Color(0xFFCBD5E1), width: 0.8),
+                      ),
+                      child: Text(
+                        cat.toUpperCase(),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF475569),
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    )).toList(),
+                  ),
+                ],
+
+                // 7. Divider
                 const SizedBox(height: 12),
-                
-                // Third Row: Meta details and View Details
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Wrap(
-                        spacing: 12,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (hasOtt)
-                            const _MetaText(icon: '🎬', text: 'OTT Included', color: Colors.purple),
-                          if (rsPerDay != null)
-                            _MetaText(icon: '💚', text: rsPerDay, color: Colors.green),
-                        ],
-                      ),
-                    ),
-                    InkWell(
-                      onTap: onDetailsTap,
-                      child: const Padding(
-                        padding: EdgeInsets.only(left: 8, top: 4, bottom: 4),
-                        child: Text('Details →', style: TextStyle(fontSize: 13, color: AppColors.primaryBlue, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                  ],
-                )
+                const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
+                const SizedBox(height: 10),
+
+                // 8. Actions: View Details & Recharge
+                _PlanActions(
+                  isSelected: isSelected,
+                  onDetailsTap: onDetailsTap,
+                  onRechargeTap: onTap,
+                ),
               ],
             ),
           ),
@@ -1241,184 +1905,308 @@ class _PremiumPlanCard extends StatelessWidget {
   }
 }
 
-class _InfoChip extends StatelessWidget {
-  final String icon;
-  final String text;
-  const _InfoChip({required this.icon, required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceVariant,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(icon, style: const TextStyle(fontSize: 12)),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              text, 
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-              maxLines: 2,
-              softWrap: true,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MetaText extends StatelessWidget {
-  final String icon;
-  final String text;
-  final Color? color;
-  const _MetaText({required this.icon, required this.text, this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    final textColor = color ?? AppColors.textSecondary;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(icon, style: const TextStyle(fontSize: 12)),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(
-            text, 
-            style: TextStyle(fontSize: 12, color: textColor, fontWeight: FontWeight.w500),
-            maxLines: 2, 
-            softWrap: true,
-            overflow: TextOverflow.ellipsis
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SheetStat extends StatelessWidget {
-  final String label;
-  final String value;
-  const _SheetStat({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label.toUpperCase(), style: const TextStyle(fontSize: 11, color: AppColors.textHint, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          softWrap: true,
-        ),
-      ],
-    );
-  }
-}
-
-class _PlanDetailsSheet extends StatelessWidget {
+class PlanDetailsSheet extends StatelessWidget {
   final MobilePlan plan;
+  final String operatorName;
+  final String circleName;
   final VoidCallback onRecharge;
 
-  const _PlanDetailsSheet({required this.plan, required this.onRecharge});
+  const PlanDetailsSheet({
+    super.key,
+    required this.plan,
+    required this.operatorName,
+    required this.circleName,
+    required this.onRecharge,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final bullets = (plan.desc ?? '').split('. ').where((s) => s.trim().isNotEmpty).toList();
+    final parsed = plan.parsedDetails;
+    final mediaQuery = MediaQuery.of(context);
+    final maxHeight = mediaQuery.size.height * 0.90;
 
     return Container(
+      constraints: BoxConstraints(
+        maxHeight: maxHeight,
+      ),
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      '\u20B9${plan.rs ?? '0'}',
-                      style: const TextStyle(fontSize: 34, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                    ),
-                  ),
-
-                ],
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 1. Pinned Drag Handle
+            Center(
+              child: Container(
+                margin: const EdgeInsets.only(top: 12, bottom: 8),
+                width: 40,
+                height: 4,
                 decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(16),
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2),
                 ),
-                child: Row(
+              ),
+            ),
+
+            // 2. Scrollable Content Area (Inside Flexible so short content stays compact, long content scrolls)
+            Flexible(
+              fit: FlexFit.loose,
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.xl,
+                  AppSpacing.sm,
+                  AppSpacing.xl,
+                  AppSpacing.xl,
+                ),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: _SheetStat(label: 'VALIDITY', value: plan.validity ?? 'NA')),
+                    // Price & Operator / Circle header
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '₹${plan.rs ?? "0"}',
+                                style: const TextStyle(
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '$operatorName • $circleName',
+                                softWrap: true,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (parsed.validityDisplay.isNotEmpty && !parsed.isTopUp) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryBlueLight.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              parsed.validityDisplay,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.primaryBlue,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+
+                    // Specs Summary
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.border.withValues(alpha: 0.3)),
+                      ),
+                      child: Column(
+                        children: [
+                          if (parsed.isTopUp) ...[
+                            _DetailRow(
+                              icon: Icons.account_balance_wallet_outlined,
+                              iconColor: Colors.amber,
+                              label: 'Talktime Value',
+                              value: parsed.talktimeDisplay ?? parsed.topUp ?? '₹${plan.rs ?? "0"}',
+                            ),
+                          ] else ...[
+                            if (parsed.data != null)
+                              _DetailRow(
+                                icon: Icons.wifi_rounded,
+                                iconColor: Colors.blueAccent,
+                                label: 'Data',
+                                value: parsed.data!,
+                              ),
+                            if (parsed.validityDisplay.isNotEmpty)
+                              _DetailRow(
+                                icon: Icons.calendar_today_rounded,
+                                iconColor: Colors.deepPurple,
+                                label: 'Validity',
+                                value: parsed.validityDisplay,
+                              ),
+                            if (parsed.calls != null)
+                              _DetailRow(
+                                icon: Icons.phone_in_talk_rounded,
+                                iconColor: AppColors.primaryBlue,
+                                label: 'Calls',
+                                value: '${parsed.calls}${parsed.callsDetail != null ? " (${parsed.callsDetail})" : ""}',
+                              ),
+                            if (parsed.sms != null)
+                              _DetailRow(
+                                icon: Icons.chat_bubble_outline_rounded,
+                                iconColor: Colors.green,
+                                label: 'SMS',
+                                value: parsed.sms!,
+                              ),
+                            if (parsed.topUp != null)
+                              _DetailRow(
+                                icon: Icons.account_balance_wallet_outlined,
+                                iconColor: Colors.amber,
+                                label: 'Talktime',
+                                value: parsed.topUp!,
+                              ),
+                            if (parsed.summary != null && parsed.summary!.isNotEmpty)
+                              _DetailRow(
+                                icon: Icons.info_outline_rounded,
+                                iconColor: Colors.blueGrey,
+                                label: 'Note',
+                                value: parsed.summary!,
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+
+                    // Benefits
+                    if (parsed.benefits.isNotEmpty) ...[
+                      const Text('Benefits', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: AppSpacing.sm),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: parsed.benefits.map((b) => Chip(
+                          label: Text(
+                            b,
+                            softWrap: true,
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primaryBlue),
+                          ),
+                          backgroundColor: AppColors.primaryBlueLight.withValues(alpha: 0.1),
+                          side: BorderSide.none,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                        )).toList(),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+
+                    // Full Provider Description (no fixed height, softWrap: true)
+                    Text(
+                      parsed.isTopUp ? 'Original Plan Description' : 'More Details',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.grey.shade200),
+                      ),
+                      child: Text(
+                        plan.desc ?? 'No description provided.',
+                        softWrap: true,
+                        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4),
+                      ),
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: AppSpacing.xl),
-              const Text('Benefits', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: AppSpacing.md),
-              if (bullets.isNotEmpty)
-                ...bullets.map((b) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8.0),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.only(top: 6.0, right: 8.0),
-                        child: Icon(Icons.circle, size: 6, color: AppColors.primaryBlue),
-                      ),
-                      Expanded(child: Text(b, style: const TextStyle(color: AppColors.textSecondary, height: 1.4))),
-                    ],
+            ),
+
+            // 3. Pinned Bottom Action Area (Never scrolls, never covered, safe for gesture/system bars)
+            Container(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.xl, 12, AppSpacing.xl, 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border(
+                  top: BorderSide(color: Colors.grey.shade200, width: 1),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.04),
+                    offset: const Offset(0, -2),
+                    blurRadius: 6,
                   ),
-                ))
-              else
-                Text(plan.desc ?? '', style: const TextStyle(color: AppColors.textSecondary, height: 1.4)),
-              
-              const SizedBox(height: AppSpacing.xxl),
-              SizedBox(
-                height: 54,
+                ],
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                height: 52,
                 child: ElevatedButton(
                   onPressed: onRecharge,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primaryBlue,
                     foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 54), // Ensure it spans the bottom sheet
+                    elevation: 0,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   ),
-                  child: const Text('Select Plan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  child: const Text('Recharge Now', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+typedef _PlanDetailsSheet = PlanDetailsSheet;
+
+class _DetailRow extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final String value;
+
+  const _DetailRow({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(icon, size: 18, color: iconColor),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 95,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              softWrap: true,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+            ),
+          ),
+        ],
       ),
     );
   }

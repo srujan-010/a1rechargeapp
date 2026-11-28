@@ -33,6 +33,7 @@ class WalletBalance extends Equatable {
     final rawLedger = (data['walletBalancePaise'] as num?)?.toInt() ??
         (data['balancePaise'] as num?)?.toInt() ??
         (data['ledgerBalancePaise'] as num?)?.toInt() ??
+        (data['ledgerBalance'] as num?)?.toInt() ??
         0;
 
     final rawHold = (data['holdAmountPaise'] as num?)?.toInt() ??
@@ -60,8 +61,14 @@ class WalletBalance extends Equatable {
   }
 
   Map<String, dynamic> toJson() => {
+        'availablePaise': availablePaise,
         'availableBalance': availablePaise,
+        'ledgerBalancePaise': ledgerBalancePaise,
         'ledgerBalance': ledgerBalancePaise,
+        'walletBalancePaise': ledgerBalancePaise,
+        'balancePaise': ledgerBalancePaise,
+        'holdAmountPaise': onHoldPaise,
+        'onHoldPaise': onHoldPaise,
         'onHoldBalance': onHoldPaise,
         'pendingSettlementPaise': pendingSettlementPaise,
         'lastUpdated': lastUpdated.toIso8601String(),

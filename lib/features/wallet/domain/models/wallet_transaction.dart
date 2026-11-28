@@ -26,6 +26,9 @@ class WalletTransaction extends Equatable {
     this.reason,
     this.adminName,
     this.closingBalancePaise,
+    this.openingBalancePaise,
+    this.grossAmountPaise,
+    this.netDebitPaise,
     this.type,
   });
 
@@ -46,6 +49,9 @@ class WalletTransaction extends Equatable {
   final String? reason;
   final String? adminName;
   final int? closingBalancePaise;
+  final int? openingBalancePaise;
+  final int? grossAmountPaise;
+  final int? netDebitPaise;
   final String? type;
 
   String get displayOperatorName => OperatorFormatter.getDisplayOperatorName(operatorName);
@@ -127,27 +133,40 @@ class WalletTransaction extends Equatable {
       description: _asString(json['description']),
       reason: _asString(json['reason'] ?? json['description']),
       adminName: _asString(json['performedBy'] ?? json['adminName']),
-      closingBalancePaise: _asInt(json['closingBalancePaise'] ?? json['closingBalance']),
+      closingBalancePaise: _asInt(json['closingBalancePaise'] ?? json['balanceAfterPaise'] ?? json['closingBalance']),
+      openingBalancePaise: _asInt(json['openingBalancePaise'] ?? json['previousBalancePaise'] ?? json['balanceBeforePaise']),
+      grossAmountPaise: _asInt(json['grossAmountPaise'] ?? json['grossAmount'] ?? json['rechargeAmountPaise']),
+      netDebitPaise: _asInt(json['netDebitPaise'] ?? json['payableAmountPaise']),
       type: rawType,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'type': type ?? (isCredit ? 'credit' : 'debit'),
         'serviceType': serviceType,
         'operatorName': operatorName,
         'transactionTitle': transactionTitle,
         'customerIdentifier': customerIdentifier,
         'amount': amountPaise,
+        'amountPaise': amountPaise,
         'commission': commissionEarnedPaise,
+        'commissionEarnedPaise': commissionEarnedPaise,
         'status': status.name,
         'createdAt': createdAt.toUtc().toIso8601String(),
         'completedAt': completedAt.toUtc().toIso8601String(),
         'paymentMethod': paymentMethod,
         'referenceNumber': referenceId,
+        'referenceId': referenceId,
         'apiReference': apiReference,
         'description': description,
+        'reason': reason,
+        'adminName': adminName,
+        'performedBy': adminName,
         'closingBalancePaise': closingBalancePaise,
+        'openingBalancePaise': openingBalancePaise,
+        'grossAmountPaise': grossAmountPaise,
+        'netDebitPaise': netDebitPaise,
       };
 
   static TransactionStatus _parseStatus(String? raw) => switch (raw?.toLowerCase()) {
@@ -185,6 +204,6 @@ class WalletTransaction extends Equatable {
 
   @override
   List<Object?> get props => [
-        id, isCredit, amountPaise, status, serviceType, createdAt, referenceId
+        id, isCredit, amountPaise, status, serviceType, createdAt, referenceId, closingBalancePaise, openingBalancePaise, grossAmountPaise, netDebitPaise
       ];
 }

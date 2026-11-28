@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Wallet = require('../models/Wallet');
 const Transaction = require('../models/Transaction');
+const realtimeService = require('../services/realtime.service');
 const { getCommissionForOperator } = require('./commissionController');
 const { calculateCommission } = require('../utils/commissionEngine');
 
@@ -48,6 +49,26 @@ const processDmtTransfer = async (req, res, next) => {
       closingBalancePaise: wallet.balancePaise,
       description: `DMT Transfer to ${beneficiaryId}`
     });
+
+    try {
+      realtimeService.emitWalletUpdate(req.user._id, {
+        operationType: 'DMT_DEBIT',
+        walletBalancePaise: wallet.balancePaise,
+        holdAmountPaise: wallet.onHoldPaise || 0,
+        availablePaise: Math.max(0, wallet.balancePaise - (wallet.onHoldPaise || 0)),
+        transactionId: referenceId,
+        referenceId,
+      });
+      realtimeService.emitTransactionUpdate(req.user._id, {
+        operationType: 'DMT_DEBIT',
+        transactionId: referenceId,
+        referenceId,
+        status: 'success',
+        serviceType: 'dmt',
+        amountPaise,
+        isCredit: false,
+      });
+    } catch (e) {}
 
     res.status(200).json({
       success: true,
