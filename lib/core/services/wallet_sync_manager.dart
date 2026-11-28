@@ -34,13 +34,16 @@ class WalletSyncManager {
   StreamSubscription? _sseSubscription;
   StreamSubscription? _connectivitySubscription;
   StreamSubscription? _fcmSubscription;
+  static const Duration _balancePollInterval = Duration(seconds: 5);
+
   Timer? _reconnectTimer;
-  Timer? _fallbackPollingTimer;
+  Timer? _balancePollingTimer;
 
   bool _isDisposed = false;
   bool _isConnecting = false;
   bool _isConnected = false;
   bool _isForeground = true;
+  bool _isBalancePollInFlight = false;
   int _reconnectAttempts = 0;
   Future<void>? _inFlightSync;
 
@@ -61,7 +64,8 @@ class WalletSyncManager {
         if (!_isConnected && !_isConnecting) {
           connect();
         }
-        syncAuthoritativeData();
+        syncBalanceOnly();
+        _startBalancePolling();
       } else {
         AppLogger.warning('[WALLET_SYNC] Network offline.', tag: 'WalletSync');
         _disconnectSSE();
@@ -72,11 +76,12 @@ class WalletSyncManager {
     ref.listen<AsyncValue<SessionUser?>>(sessionProvider, (prev, next) {
       final user = next.valueOrNull;
       if (user != null && user.isRetailer) {
-        AppLogger.info('[WALLET_SYNC] Active retailer session detected (${user.id}). Connecting real-time stream...', tag: 'WalletSync');
+        AppLogger.info('[WALLET_SYNC] Active retailer session detected (${user.id}). Starting 5s balance sync & real-time stream...', tag: 'WalletSync');
         connect();
         syncAuthoritativeData();
+        _startBalancePolling();
       } else {
-        AppLogger.info('[WALLET_SYNC] Session ended or personal account. Disconnecting sync stream.', tag: 'WalletSync');
+        AppLogger.info('[WALLET_SYNC] Session ended or personal account. Stopping sync & polling.', tag: 'WalletSync');
         disconnect();
       }
     });
@@ -96,14 +101,13 @@ class WalletSyncManager {
       }
     });
 
-    // 3. Connect immediately if session is already active
+    // 3. Connect & start 5s balance polling immediately if session is already active
     final currentUser = ref.read(sessionProvider).valueOrNull;
     if (currentUser != null && currentUser.isRetailer) {
       connect();
+      syncBalanceOnly();
+      _startBalancePolling();
     }
-
-    // 4. Start fallback periodic polling (active only if SSE is disconnected and app is foregrounded)
-    _startFallbackPolling();
   }
 
   /// Establishes authenticated Server-Sent Events (SSE) connection to backend.
@@ -382,10 +386,47 @@ class WalletSyncManager {
     }
   }
 
+  /// Lightweight 5-second balance-only synchronization.
+  /// Does NOT fetch full transaction history; only refreshes recent transactions
+  /// if the authoritative balance or hold amount actually changed.
+  Future<void> syncBalanceOnly() async {
+    if (_isDisposed || _isBalancePollInFlight) return;
+
+    final session = ref.read(sessionProvider).valueOrNull;
+    if (session == null || session.isPersonal) return;
+
+    _isBalancePollInFlight = true;
+    try {
+      final previous = ref.read(walletBalanceProvider).valueOrNull;
+      final latest = await ref
+          .read(walletBalanceProvider.notifier)
+          .syncAuthoritative(clearCache: false);
+
+      if (previous != null &&
+          (previous.balancePaise != latest.balancePaise ||
+              previous.availablePaise != latest.availablePaise)) {
+        AppLogger.info(
+          '[WALLET_SYNC] Balance changed (${previous.balancePaise} -> ${latest.balancePaise}). Refreshing recent transactions...',
+          tag: 'WalletSync',
+        );
+        unawaited(
+          ref
+              .read(recentTransactionsProvider.notifier)
+              .syncAuthoritative()
+              .catchError((_) => <WalletTransaction>[]),
+        );
+      }
+    } catch (e) {
+      AppLogger.warning('[WALLET_SYNC] Balance poll error (retained last confirmed balance): $e', tag: 'WalletSync');
+    } finally {
+      _isBalancePollInFlight = false;
+    }
+  }
+
   /// Lifecycle callback when app returns to foreground.
   void onAppResumed() {
     _isForeground = true;
-    AppLogger.info('[WALLET_SYNC] App resumed. Triggering immediate authoritative sync and connection check...', tag: 'WalletSync');
+    AppLogger.info('[WALLET_SYNC] App resumed. Triggering immediate balance sync and 5s polling...', tag: 'WalletSync');
 
     // Reconnect SSE if offline or dropped in background
     if (!_isConnected && !_isConnecting) {
@@ -393,46 +434,51 @@ class WalletSyncManager {
       connect();
     }
 
-    // Immediately pull latest authoritative financial data
-    syncAuthoritativeData();
-
-    // Ensure fallback polling is running
-    _startFallbackPolling();
+    // Immediately pull latest authoritative balance and restart 5s polling
+    syncBalanceOnly();
+    _startBalancePolling();
   }
 
   /// Lifecycle callback when app goes into background.
   void onAppPaused() {
     _isForeground = false;
-    AppLogger.info('[WALLET_SYNC] App paused. Suspending fallback polling.', tag: 'WalletSync');
-    _fallbackPollingTimer?.cancel();
-    _fallbackPollingTimer = null;
+    AppLogger.info('[WALLET_SYNC] App paused. Suspending 5s balance polling.', tag: 'WalletSync');
+    _balancePollingTimer?.cancel();
+    _balancePollingTimer = null;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
   }
 
-  /// Fallback periodic polling every 35 seconds.
-  /// Runs ONLY if app is foregrounded and SSE stream is not currently connected.
-  void _startFallbackPolling() {
-    _fallbackPollingTimer?.cancel();
-    _fallbackPollingTimer = Timer.periodic(const Duration(seconds: 35), (timer) {
+  /// Single authoritative 5-second wallet balance polling timer.
+  /// Runs only while an authenticated retailer session is active and app is foregrounded.
+  void _startBalancePolling() {
+    if (_isDisposed || !_isForeground) return;
+
+    final session = ref.read(sessionProvider).valueOrNull;
+    if (session == null || session.isPersonal) return;
+
+    _balancePollingTimer?.cancel();
+    _balancePollingTimer = Timer.periodic(_balancePollInterval, (timer) {
       if (!_isForeground || _isDisposed) {
         timer.cancel();
+        _balancePollingTimer = null;
         return;
       }
 
-      // If SSE is connected, fallback polling is NOT needed (0 extra requests!)
-      if (_isConnected) {
+      final activeSession = ref.read(sessionProvider).valueOrNull;
+      if (activeSession == null || activeSession.isPersonal) {
+        timer.cancel();
+        _balancePollingTimer = null;
         return;
       }
 
-      final session = ref.read(sessionProvider).valueOrNull;
-      if (session == null || session.isPersonal) return;
+      // Skip if previous request is still in flight to prevent overlapping calls
+      if (_isBalancePollInFlight) return;
 
-      AppLogger.info('[WALLET_SYNC] Fallback polling triggered (SSE not connected).', tag: 'WalletSync');
-      syncAuthoritativeData();
+      syncBalanceOnly();
 
-      // Attempt to re-establish SSE connection while polling
-      if (!_isConnecting) {
+      // Keep SSE stream healthy as a fast-path alongside 5s polling
+      if (!_isConnected && !_isConnecting) {
         connect();
       }
     });
@@ -442,8 +488,8 @@ class WalletSyncManager {
     _disconnectSSE();
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
-    _fallbackPollingTimer?.cancel();
-    _fallbackPollingTimer = null;
+    _balancePollingTimer?.cancel();
+    _balancePollingTimer = null;
   }
 
   void dispose() {

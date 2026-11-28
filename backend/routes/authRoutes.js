@@ -7,6 +7,7 @@ const {
   registerRetailer,
   getMe,
   firebaseLogin,
+  refreshAccessToken,
 } = require('../controllers/authController');
 const { protect } = require('../middleware/authMiddleware');
 
@@ -18,6 +19,7 @@ router.get('/send-otp', (req, res) => {
 
 router.post('/verify-otp', verifyOtp);
 router.post('/resend-otp', resendOtp);
+router.post('/refresh', refreshAccessToken);
 
 // Onboarding & Profile
 router.post('/register', registerRetailer);

@@ -18,9 +18,19 @@ final secureStorageProvider = Provider<SecureStorageService>((ref) {
   return SecureStorageService();
 });
 
+/// Incremented whenever a 401 cannot be recovered via silent token refresh.
+final sessionExpiredCounterProvider = StateProvider<int>((ref) => 0);
+
 /// 2. API Client Provider
 final apiClientProvider = Provider<ApiClient>((ref) {
-  return ApiClient(secureStorage: ref.watch(secureStorageProvider));
+  return ApiClient(
+    secureStorage: ref.watch(secureStorageProvider),
+    onSessionExpired: () {
+      ref.read(sessionExpiredCounterProvider.notifier).state++;
+      ref.invalidate(hasValidJwtProvider);
+      ref.invalidate(sessionProvider);
+    },
+  );
 });
 
 /// 2b. Central Real-time Wallet Synchronization Manager Provider
@@ -63,14 +73,24 @@ class SessionNotifier extends AsyncNotifier<SessionUser?> {
   Future<void> _refreshInBackground() async {
     final secureStorage = ref.read(secureStorageProvider);
     final token = await secureStorage.getAccessToken();
-    if (token == null || token.isEmpty) {
-      AppLogger.warning('Profile API Skipped: No JWT token found in secure storage', tag: 'Profile');
+    final hasRefresh = await secureStorage.hasRefreshToken();
+    if ((token == null || token.isEmpty) && !hasRefresh) {
+      AppLogger.warning('Profile API Skipped: No JWT or refresh token found in secure storage; clearing stale cached user', tag: 'Profile');
+      await LocalCacheService.instance.delete(
+        LocalCacheService.instance.profileBox,
+        'cached_user',
+      );
+      state = const AsyncData(null);
       return;
     }
 
     AppLogger.info('====================================================', tag: 'Profile');
     AppLogger.info('Profile API Started: Endpoint=/user/profile', tag: 'Profile');
-    AppLogger.info('JWT Used: ${token.substring(0, token.length > 15 ? 15 : token.length)}...', tag: 'Profile');
+    if (token != null && token.isNotEmpty) {
+      AppLogger.info('JWT Used: ${token.substring(0, token.length > 15 ? 15 : token.length)}...', tag: 'Profile');
+    } else {
+      AppLogger.info('JWT Used: [Refreshing via refresh token]', tag: 'Profile');
+    }
 
     try {
       final apiClient = ref.read(apiClientProvider);

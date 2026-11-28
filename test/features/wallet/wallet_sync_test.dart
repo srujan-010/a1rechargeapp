@@ -303,8 +303,9 @@ void main() {
       expect(TransactionAssets.resolve(makeTxn('dth', 'Videocon D2H')).logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795887697/videoconlogojpg_c0yjws.jpg');
       expect(elec.label, 'Electricity Bill');
       expect(adminCr.label, 'Admin Credit');
-      expect(adminCr.logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795891828/admincredit_jte11n.png');
-      expect(TransactionAssets.resolve(makeTxn('admin_credit', 'Wallet Top-up')).logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795891828/admincredit_jte11n.png');
+      expect(adminCr.logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795897436/admincredit_fyxdgm.png');
+      expect(TransactionAssets.resolve(makeTxn('admin_credit', 'Wallet Top-up')).logoUrl, 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795897436/admincredit_fyxdgm.png');
+      expect(TransactionAssets.resolve(makeTxn('admin_debit', 'Admin')).assetPath, 'assets/images/admin_debit.png');
       expect(topup.label, 'Wallet Top-up');
 
       // Each operator/service has distinct fallback icon/color

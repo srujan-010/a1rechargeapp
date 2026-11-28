@@ -31,16 +31,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
     _initSessionListener();
   }
 
-  StreamSubscription? _tokenRefreshSub;
+  ProviderSubscription<int>? _sessionExpiredSub;
 
   void _initSessionListener() {
-    // Listen for 401 unauthorized signals to log out user
-    _tokenRefreshSub?.cancel();
+    // Listen for unrecoverable 401 session expiry signals to log out user cleanly
+    _sessionExpiredSub?.close();
+    _sessionExpiredSub = ref.listen<int>(sessionExpiredCounterProvider, (prev, next) {
+      if (next > (prev ?? 0)) {
+        AppLogger.warning('Session expired signal received; resetting AuthState to initial.', tag: 'Auth');
+        ref.read(securityPinProvider.notifier).lockApp();
+        state = const AuthState.initial();
+      }
+    });
   }
 
   @override
   void dispose() {
-    _tokenRefreshSub?.cancel();
+    _sessionExpiredSub?.close();
     super.dispose();
   }
 

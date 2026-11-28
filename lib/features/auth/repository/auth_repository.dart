@@ -77,10 +77,13 @@ class AuthRepository {
         );
       } else {
         final String? accessToken = data['accessToken'] ?? data['token'];
+        final String? refreshToken = data['refreshToken'] as String?;
         if (accessToken != null) {
           await secureStorage.saveTokens(
             accessToken: accessToken,
-            refreshToken: accessToken,
+            refreshToken: (refreshToken != null && refreshToken.isNotEmpty)
+                ? refreshToken
+                : accessToken,
             expiry: DateTime.now().add(const Duration(days: 30)),
           );
 
@@ -156,10 +159,13 @@ class AuthRepository {
     if (response.success && response.data != null) {
       final responseData = response.data!;
       final String? accessToken = responseData['token'] ?? responseData['accessToken'];
+      final String? refreshToken = responseData['refreshToken'] as String?;
       if (accessToken != null) {
         await secureStorage.saveTokens(
           accessToken: accessToken,
-          refreshToken: accessToken,
+          refreshToken: (refreshToken != null && refreshToken.isNotEmpty)
+              ? refreshToken
+              : accessToken,
           expiry: DateTime.now().add(const Duration(days: 30)),
         );
       } else {

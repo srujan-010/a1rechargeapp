@@ -39,6 +39,15 @@ const generateToken = (id) => {
   });
 };
 
+// Generate long-lived refresh token for silent session renewal (365d)
+const generateRefreshToken = (id) => {
+  return jwt.sign(
+    { id, type: 'refresh' },
+    process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET,
+    { expiresIn: '365d' }
+  );
+};
+
 // Generate temp session token for onboarding/registration
 const generateTempSessionToken = (phone) => {
   return jwt.sign({ phone }, process.env.JWT_SECRET, {
@@ -68,12 +77,16 @@ const buildAuthResponse = async (user) => {
     Kyc.findOne({ userId: user._id }),
   ]);
 
+  const accessToken = generateToken(user._id);
+  const refreshToken = generateRefreshToken(user._id);
+
   return {
     success: true,
     data: {
       isNewUser: false,
-      accessToken: generateToken(user._id),
-      token: generateToken(user._id),
+      accessToken,
+      token: accessToken,
+      refreshToken,
       expiresAt: new Date(
         Date.now() + TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000
       ).toISOString(),
@@ -543,6 +556,7 @@ const registerRetailer = async (req, res, next) => {
     })();
 
     const jwtToken = generateToken(user._id);
+    const refreshToken = generateRefreshToken(user._id);
 
     const bank = null;
     const kyc = null;
@@ -552,6 +566,7 @@ const registerRetailer = async (req, res, next) => {
       success: true,
       token: jwtToken,
       accessToken: jwtToken,
+      refreshToken,
       user: profile,
     });
   } catch (error) {
@@ -642,6 +657,78 @@ const firebaseLogin = async (req, res, next) => {
   }
 };
 
+/**
+ * @desc    Refresh expired/expiring access token using refresh token
+ * @route   POST /api/auth/refresh
+ * @access  Public (Refresh Token)
+ */
+const refreshAccessToken = async (req, res, next) => {
+  try {
+    const rawToken = req.body?.refreshToken || req.body?.token;
+    if (!rawToken) {
+      return res.status(401).json({
+        success: false,
+        message: 'Refresh token is required',
+      });
+    }
+
+    let decoded;
+    const refreshSecret = process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET;
+    try {
+      decoded = jwt.verify(rawToken, refreshSecret);
+    } catch (err) {
+      // Fallback for legacy tokens signed with JWT_SECRET when JWT_REFRESH_SECRET differs
+      if (process.env.JWT_REFRESH_SECRET) {
+        try {
+          decoded = jwt.verify(rawToken, process.env.JWT_SECRET);
+        } catch (_) {
+          return res.status(401).json({
+            success: false,
+            message: 'Refresh token expired or invalid',
+          });
+        }
+      } else {
+        return res.status(401).json({
+          success: false,
+          message: 'Refresh token expired or invalid',
+        });
+      }
+    }
+
+    if (!decoded || !decoded.id) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid refresh token payload',
+      });
+    }
+
+    const user = await User.findById(decoded.id);
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: 'User no longer exists',
+      });
+    }
+
+    const newAccessToken = generateToken(user._id);
+    const newRefreshToken = generateRefreshToken(user._id);
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        accessToken: newAccessToken,
+        token: newAccessToken,
+        refreshToken: newRefreshToken,
+        expiresAt: new Date(
+          Date.now() + TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000
+        ).toISOString(),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   sendOtp,
   verifyOtp,
@@ -649,4 +736,5 @@ module.exports = {
   registerRetailer,
   getMe,
   firebaseLogin,
+  refreshAccessToken,
 };

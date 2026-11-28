@@ -12,16 +12,22 @@
 // - SSL pinning hook (stubbed — enable before production)
 
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../config/app_config.dart';
 import '../models/api_response.dart';
 import '../models/app_exception.dart';
 import '../utils/logger.dart';
+import 'local_cache_service.dart';
 import 'secure_storage_service.dart';
 
 class ApiClient {
-  ApiClient({required this.secureStorage}) {
+  ApiClient({
+    required this.secureStorage,
+    this.onSessionExpired,
+  }) {
     _dio = Dio(_baseOptions);
     _setupInterceptors();
     // Extension point: SSL Pinning — enable before production release
@@ -29,8 +35,9 @@ class ApiClient {
   }
 
   final SecureStorageService secureStorage;
+  final VoidCallback? onSessionExpired;
   late final Dio _dio;
-  bool _isRefreshing = false;
+  Completer<bool>? _refreshCompleter;
 
   BaseOptions get _baseOptions => BaseOptions(
         baseUrl: AppConfig.baseUrl,
@@ -111,13 +118,38 @@ class ApiClient {
 
             if (error.response?.statusCode == 401) {
               final reqPath = error.requestOptions.path.toLowerCase();
-              final isPinOrAuthEndpoint = reqPath.contains('security-pin') || 
-                                          reqPath.contains('mpin') || 
-                                          reqPath.contains('auth/login') ||
-                                          reqPath.contains('auth/verify');
+              final isPinOrAuthEndpoint = reqPath.contains('security-pin') ||
+                  reqPath.contains('mpin') ||
+                  reqPath.contains('auth/login') ||
+                  reqPath.contains('auth/verify') ||
+                  reqPath.contains('auth/refresh');
               if (!isPinOrAuthEndpoint) {
-                AppLogger.warning('Token expired or invalid (HTTP 401) — clearing session for path: $reqPath', tag: 'Auth');
+                final hasRetriedRefresh = error.requestOptions.extra['retried_refresh'] == true;
+                if (!hasRetriedRefresh) {
+                  AppLogger.info('HTTP 401 on $reqPath — attempting silent token refresh...', tag: 'Auth');
+                  final refreshed = await _tryRefreshToken();
+                  if (refreshed) {
+                    final newToken = await secureStorage.getAccessToken();
+                    error.requestOptions.extra['retried_refresh'] = true;
+                    if (newToken != null && newToken.isNotEmpty) {
+                      error.requestOptions.headers['Authorization'] = 'Bearer $newToken';
+                    }
+                    try {
+                      final retryResponse = await _dio.fetch(error.requestOptions);
+                      return handler.resolve(retryResponse);
+                    } catch (retryError) {
+                      return handler.next(retryError is DioException ? retryError : error);
+                    }
+                  }
+                }
+
+                AppLogger.warning('Token expired or invalid (HTTP 401) and refresh failed — clearing session for path: $reqPath', tag: 'Auth');
                 await secureStorage.clearSession();
+                await LocalCacheService.instance.delete(
+                  LocalCacheService.instance.profileBox,
+                  'cached_user',
+                );
+                onSessionExpired?.call();
               } else {
                 AppLogger.warning('401 received on authentication/PIN endpoint ($reqPath) — preserving session', tag: 'Auth');
               }
@@ -162,6 +194,62 @@ class ApiClient {
           error: true,
         ),
       );
+    }
+  }
+
+  /// Single-flight silent token refresh using POST /auth/refresh.
+  Future<bool> _tryRefreshToken() async {
+    if (_refreshCompleter != null) {
+      return _refreshCompleter!.future;
+    }
+
+    final completer = Completer<bool>();
+    _refreshCompleter = completer;
+
+    try {
+      final refreshToken = await secureStorage.getRefreshToken() ??
+          await secureStorage.getAccessToken();
+      if (refreshToken == null || refreshToken.isEmpty) {
+        completer.complete(false);
+        return false;
+      }
+
+      final refreshDio = Dio(_baseOptions);
+      final response = await refreshDio.post<dynamic>(
+        '/auth/refresh',
+        data: {'refreshToken': refreshToken},
+      );
+
+      final raw = response.data;
+      if (response.statusCode == 200 && raw is Map) {
+        final payload = raw['data'] is Map
+            ? Map<String, dynamic>.from(raw['data'] as Map)
+            : Map<String, dynamic>.from(raw);
+        final newAccess = (payload['accessToken'] ?? payload['token']) as String?;
+        final newRefresh = (payload['refreshToken'] as String?) ?? refreshToken;
+        final expiresAtRaw = payload['expiresAt'] as String?;
+        final expiry = (expiresAtRaw != null ? DateTime.tryParse(expiresAtRaw) : null) ??
+            DateTime.now().add(const Duration(days: 30));
+
+        if (newAccess != null && newAccess.isNotEmpty) {
+          await secureStorage.saveTokens(
+            accessToken: newAccess,
+            refreshToken: newRefresh,
+            expiry: expiry,
+          );
+          AppLogger.info('Silent token refresh succeeded.', tag: 'Auth');
+          completer.complete(true);
+          return true;
+        }
+      }
+      completer.complete(false);
+      return false;
+    } catch (e) {
+      AppLogger.warning('Silent token refresh failed: $e', tag: 'Auth');
+      completer.complete(false);
+      return false;
+    } finally {
+      _refreshCompleter = null;
     }
   }
 

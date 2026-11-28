@@ -5,12 +5,16 @@ import '../../features/wallet/domain/models/wallet_transaction.dart';
 /// Visual asset descriptor for a transaction operator or service.
 class TransactionAssetConfig {
   const TransactionAssetConfig({
+    this.assetPath,
     this.logoUrl,
     this.logoScale = 1.0,
     required this.fallbackIcon,
     required this.accentColor,
     required this.label,
   });
+
+  /// Bundled Flutter asset path (used for cross-platform Admin Credit/Debit illustrations).
+  final String? assetPath;
 
   /// Cloudinary URL (or null/empty if not yet configured, triggering fallbackIcon).
   final String? logoUrl;
@@ -43,6 +47,11 @@ class TransactionAssets {
     'd2h': 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795887697/videoconlogojpg_c0yjws.jpg',
   };
 
+  // ─── Bundled Cross-Platform Illustrations ──────────────────────────────────
+  static const Map<String, String> serviceAssetPaths = {
+    'admin_debit': 'assets/images/admin_debit.png',
+  };
+
   // ─── Service Cloudinary URLs (Paste Cloudinary URLs here) ──────────────────
   static const Map<String, String> serviceLogoUrls = {
     'mobile_prepaid': '',
@@ -55,7 +64,7 @@ class TransactionAssets {
     'broadband': '',
     'bbps': '',
     'wallet_topup': '',
-    'admin_credit': 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795891828/admincredit_jte11n.png',
+    'admin_credit': 'https://res.cloudinary.com/dixbhnqnf/image/upload/v1795897436/admincredit_fyxdgm.png',
     'admin_debit': '',
     'dmt': '',
     'commission': '',
@@ -66,14 +75,29 @@ class TransactionAssets {
   /// Resolves the visual asset configuration for a [WalletTransaction]
   /// strictly from its authoritative `operatorName`, `operatorId`, and `serviceType`.
   static TransactionAssetConfig resolve(WalletTransaction txn) {
-    final opKey = _normalizeOperatorKey(txn.operatorName, txn.serviceType);
     final serviceKey = _normalizeServiceKey(txn.serviceType, txn.transactionTitle);
+
+    // 0. Admin Credit / Debit always resolve to their dedicated illustrations
+    if (serviceKey == 'admin_credit' || serviceKey == 'admin_debit') {
+      final sMeta = _serviceMeta(serviceKey, txn.isCredit);
+      final sUrl = serviceLogoUrls[serviceKey];
+      return TransactionAssetConfig(
+        assetPath: serviceAssetPaths[serviceKey],
+        logoUrl: (sUrl != null && sUrl.isNotEmpty) ? sUrl : null,
+        fallbackIcon: sMeta.icon,
+        accentColor: sMeta.color,
+        label: sMeta.label,
+      );
+    }
+
+    final opKey = _normalizeOperatorKey(txn.operatorName, txn.serviceType);
 
     // 1. Operator-specific resolution (Airtel, Jio, Vi, BSNL, DTH operators)
     if (opKey != null) {
       final url = operatorLogoUrls[opKey];
       final meta = _operatorMeta(opKey);
       return TransactionAssetConfig(
+        assetPath: serviceAssetPaths[serviceKey],
         logoUrl: (url != null && url.isNotEmpty) ? url : _fallbackServiceUrl(serviceKey),
         fallbackIcon: meta.icon,
         accentColor: meta.color,
@@ -81,10 +105,11 @@ class TransactionAssets {
       );
     }
 
-    // 2. Service-specific resolution (Electricity, Water, Gas, BBPS, Wallet, Admin, DMT, etc.)
+    // 2. Service-specific resolution (Electricity, Water, Gas, BBPS, Wallet, DMT, etc.)
     final sUrl = serviceLogoUrls[serviceKey];
     final sMeta = _serviceMeta(serviceKey, txn.isCredit);
     return TransactionAssetConfig(
+      assetPath: serviceAssetPaths[serviceKey],
       logoUrl: (sUrl != null && sUrl.isNotEmpty) ? sUrl : null,
       fallbackIcon: sMeta.icon,
       accentColor: sMeta.color,
