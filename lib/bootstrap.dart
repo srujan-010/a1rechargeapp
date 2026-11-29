@@ -25,16 +25,14 @@ Future<void> bootstrap(Widget app) async {
   await LocalCacheService.initialize();
   AppLogger.info('Bootstrap: Hive Initialization Completed', tag: 'Bootstrap');
 
-  // 2. Initialize environment and base URLs
-  await AppConfig.init();
-
-  // 3. Initialize Operator Registry from local assets
-  await OperatorRegistry.instance.initialize();
-
-  // Lock orientation to portrait
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
+  // 2. Initialize environment, operator registry, and orientation in parallel
+  await Future.wait([
+    AppConfig.init(),
+    OperatorRegistry.instance.initialize(),
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]),
   ]);
 
   // Set system UI overlay style (transparent status bar)

@@ -217,52 +217,48 @@ final recentTransactionsProvider = AsyncNotifierProvider<RecentTransactionsNotif
   RecentTransactionsNotifier.new,
 );
 
-/// Async Earnings Summary Provider
+/// Non-Blocking Stale-While-Revalidate Earnings Summary Provider
 class EarningsSummaryNotifier extends AsyncNotifier<Map<String, dynamic>> {
   @override
-  Future<Map<String, dynamic>> build() async {
-    return await _fetchSummary();
+  FutureOr<Map<String, dynamic>> build() {
+    final cache = LocalCacheService.instance;
+    final cachedMap = cache.get<Map<dynamic, dynamic>>(cache.dashboardBox, 'cached_summary');
+    Map<String, dynamic>? cachedSummary;
+    if (cachedMap != null) {
+      try {
+        cachedSummary = Map<String, dynamic>.from(cachedMap);
+      } catch (_) {}
+    }
+
+    unawaited(_refreshInBackground());
+
+    return cachedSummary ??
+        const {
+          'todayRechargeAmountPaise': 0,
+          'todayTransactions': 0,
+          'todayCommissionPaise': 0,
+          'successfulTransactions': 0,
+          'failedTransactions': 0,
+          'pendingTransactions': 0,
+        };
   }
 
-  Future<Map<String, dynamic>> _fetchSummary() async {
+  Future<void> _refreshInBackground() async {
     try {
       final repo = ref.read(walletRepositoryProvider);
-      final result = await repo.getEarningsSummary().timeout(const Duration(seconds: 10));
+      final result = await repo.getEarningsSummary().timeout(const Duration(seconds: 6));
       final freshSummary = result.valueOrNull;
       if (freshSummary != null) {
-        debugPrint('\n====================================================');
-        debugPrint('[SUMMARY-11] state recharge: ${freshSummary['todayRechargeAmountPaise']} paise');
-        debugPrint('[SUMMARY-12] state commission: ${freshSummary['todayCommissionPaise']} paise');
-        debugPrint('[SUMMARY-13] state transaction count: ${freshSummary['todayTransactions']}');
-        debugPrint('====================================================\n');
-
         LocalCacheService.instance.put(
           LocalCacheService.instance.dashboardBox,
           'cached_summary',
           freshSummary,
         );
-        return freshSummary;
+        state = AsyncData(freshSummary);
       }
     } catch (e) {
       AppLogger.warning('Earnings summary background fetch error: $e', tag: 'DashboardProviders');
     }
-
-    final cache = LocalCacheService.instance;
-    final cachedMap = cache.get<Map<dynamic, dynamic>>(cache.dashboardBox, 'cached_summary');
-    if (cachedMap != null) {
-      try {
-        return Map<String, dynamic>.from(cachedMap);
-      } catch (_) {}
-    }
-
-    return {
-      'todayRechargeAmountPaise': 0,
-      'todayTransactions': 0,
-      'todayCommissionPaise': 0,
-      'successfulTransactions': 0,
-      'failedTransactions': 0,
-      'pendingTransactions': 0,
-    };
   }
 }
 

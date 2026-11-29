@@ -8,7 +8,10 @@ const connectDB = async () => {
     }
     
     const conn = await mongoose.connect(process.env.MONGODB_URI, {
-      // mongoose 6+ doesn't need useNewUrlParser, useUnifiedTopology
+      maxPoolSize: 20,
+      minPoolSize: 5,
+      serverSelectionTimeoutMS: 5000,
+      socketTimeoutMS: 30000,
     });
     console.log(`MongoDB Connected: ${conn.connection.host}`);
   } catch (error) {

@@ -23,7 +23,6 @@ class BackgroundStartupService {
     StartupTracker.instance.markBackgroundTasksStarted();
     AppLogger.info('Starting optimized background initialization tasks...', tag: 'BackgroundStartup');
 
-    final apiClient = ref.read(apiClientProvider);
     final secureStorage = ref.read(secureStorageProvider);
 
     final dashboardStopwatch = Stopwatch()..start();
@@ -36,14 +35,11 @@ class BackgroundStartupService {
 
     const apiTimeout = Duration(seconds: 4);
 
-    // Run all independent requests concurrently in parallel
+    // Tier 1: Critical dashboard data in parallel (Profile, Balance, Recent Txns, Summary)
     await Future.wait([
-      // 1. Profile API
       _measureTask('Profile', () async {
         await ref.read(sessionProvider.future).timeout(apiTimeout);
       }).then((ms) => profileMs = ms),
-
-      // 2. Wallet API (Balance + Recent Txns + Summary) - RETAILER ONLY
       _measureTask('Wallet', () async {
         final userSession = ref.read(sessionProvider).valueOrNull;
         final isPersonal = userSession?.isPersonal ?? false;
@@ -55,13 +51,13 @@ class BackgroundStartupService {
           ]);
         }
       }).then((ms) => walletMs = ms),
+    ]);
 
-      // 3. Statement / History API
+    // Tier 2: Secondary data in parallel (History, Operators, Circles, Notifications, FCM)
+    await Future.wait([
       _measureTask('History', () async {
         await ref.read(historyTransactionsProvider.future).timeout(apiTimeout);
       }).then((ms) => historyMs = ms),
-
-      // 4. Operators & Circles API
       _measureTask('Operators', () async {
         await Future.wait([
           ref.read(operatorsProvider('mobile').future).timeout(apiTimeout),
@@ -69,23 +65,12 @@ class BackgroundStartupService {
           ref.read(circlesProvider.future).timeout(apiTimeout),
         ]);
       }).then((ms) => operatorsMs = ms),
-
-      // 5. Notifications API
       _measureTask('Notifications', () async {
         await ref.read(notificationsProvider.future).timeout(apiTimeout);
       }).then((ms) => notificationsMs = ms),
-
-      // 6. Banner API
       _measureTask('Banner', () async {
-        await Future.delayed(const Duration(milliseconds: 95));
-      }).then((ms) => bannerMs = ms),
-
-      // 7. Health Check API
-      _measureTask('HealthCheck', () async {
-        await apiClient.checkHealth().timeout(apiTimeout);
+        bannerMs = 0;
       }),
-
-      // 8. FCM / Push Registration
       _measureTask('PushNotifications', () async {
         await NotificationService.instance.initialize(secureStorage).timeout(apiTimeout);
         await NotificationService.instance.requestPermissionAndGetToken(secureStorage).timeout(apiTimeout);

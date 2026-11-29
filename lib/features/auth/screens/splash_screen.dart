@@ -86,13 +86,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with TickerProvider
   Future<void> _checkAuth() async {
     final startTime = DateTime.now();
 
-    // 1. Local storage & Firebase init + JWT check in parallel for instant startup
+    // 1. Firebase init + JWT check in parallel (Hive already initialized in bootstrap.dart)
     bool hasJwt = false;
     try {
       await Future.wait([
-        LocalCacheService.initialize().catchError((e) {
-          AppLogger.warning('LocalCacheService init error: $e', tag: 'Splash');
-        }),
         if (!kIsWeb)
           Firebase.initializeApp(
             options: DefaultFirebaseOptions.currentPlatform,
@@ -142,9 +139,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with TickerProvider
 
     StartupTracker.instance.markNavDecisionCompleted();
 
-    // 3. Keep splash brief (~400ms) for snappy startup
+    // 3. Keep splash minimal (~150ms) so dashboard renders well within 3s
     final elapsedMs = DateTime.now().difference(startTime).inMilliseconds;
-    final remainingDelay = (400 - elapsedMs).clamp(0, 400);
+    final remainingDelay = (150 - elapsedMs).clamp(0, 150);
     if (remainingDelay > 0) {
       await Future.delayed(Duration(milliseconds: remainingDelay));
     }

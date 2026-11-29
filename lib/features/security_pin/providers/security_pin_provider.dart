@@ -92,7 +92,7 @@ class SecurityPinNotifier extends StateNotifier<SecurityPinState> {
         unawaited(fetchStatus());
       } else {
         // Wait briefly for server status (e.g. fresh install / web session)
-        await fetchStatus().timeout(const Duration(milliseconds: 2500), onTimeout: () {});
+        await fetchStatus().timeout(const Duration(milliseconds: 1000), onTimeout: () {});
         if (!_initCompleter!.isCompleted) _initCompleter!.complete();
       }
     } catch (_) {
