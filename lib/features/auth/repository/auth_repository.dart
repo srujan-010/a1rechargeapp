@@ -36,9 +36,26 @@ class AuthRepository {
     required this.secureStorage,
   });
 
+  /// Normalizes Indian mobile numbers to exactly 10 digits without double +91.
+  static String normalizeIndianMobile(String raw) {
+    var digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 12 && digits.startsWith('91')) {
+      digits = digits.substring(2);
+    } else if (digits.length == 11 && digits.startsWith('0')) {
+      digits = digits.substring(1);
+    }
+    if (!RegExp(r'^\d{10}$').hasMatch(digits)) {
+      throw const ValidationException(
+        message: 'Invalid mobile number. Please enter a valid 10-digit number.',
+        code: 'INVALID_MOBILE',
+      );
+    }
+    return digits;
+  }
+
   /// 1. Send OTP via Fast2SMS WhatsApp API
   Future<void> sendOtp(String phoneNumber) async {
-    final cleanPhone = phoneNumber.replaceAll(RegExp(r'\D'), '');
+    final cleanPhone = normalizeIndianMobile(phoneNumber);
     final response = await apiClient.post<Map<String, dynamic>>(
       '/auth/send-otp',
       data: {'mobile': cleanPhone},
@@ -46,7 +63,11 @@ class AuthRepository {
     );
 
     if (!response.success) {
-      throw ServerException(message: response.message ?? 'Failed to send OTP via WhatsApp.');
+      throw ServerException(
+        message: response.message.isNotEmpty
+            ? response.message
+            : 'Unable to send OTP. Please try again.',
+      );
     }
   }
 
@@ -55,7 +76,7 @@ class AuthRepository {
     required String phone,
     required String smsCode,
   }) async {
-    final cleanPhone = phone.replaceAll(RegExp(r'\D'), '');
+    final cleanPhone = normalizeIndianMobile(phone);
     final response = await apiClient.post<Map<String, dynamic>>(
       '/auth/verify-otp',
       data: {
@@ -106,7 +127,7 @@ class AuthRepository {
 
   /// 3. Resend OTP via Fast2SMS WhatsApp API
   Future<void> resendOtp(String phone) async {
-    final cleanPhone = phone.replaceAll(RegExp(r'\D'), '');
+    final cleanPhone = normalizeIndianMobile(phone);
     final response = await apiClient.post<Map<String, dynamic>>(
       '/auth/resend-otp',
       data: {'mobile': cleanPhone},

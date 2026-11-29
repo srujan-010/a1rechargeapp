@@ -22,12 +22,14 @@ const OTP_COOLDOWN_SECONDS = parseInt(process.env.OTP_COOLDOWN_SECONDS || '30', 
 const OTP_MAX_REQUESTS_PER_HOUR = parseInt(process.env.OTP_MAX_REQUESTS_PER_HOUR || '5', 10);
 const TOKEN_TTL_DAYS = 30;
 
-// Clean phone number to 10 digits
+// Clean phone number to 10 digits without stripping valid digits
 const cleanMobile = (rawMobile) => {
   if (!rawMobile) return '';
   let cleaned = String(rawMobile).replace(/\D/g, '');
-  if (cleaned.length > 10 && cleaned.startsWith('91')) {
-    cleaned = cleaned.slice(-10);
+  if (cleaned.length === 12 && cleaned.startsWith('91')) {
+    cleaned = cleaned.slice(2);
+  } else if (cleaned.length === 11 && cleaned.startsWith('0')) {
+    cleaned = cleaned.slice(1);
   }
   return cleaned;
 };
@@ -161,7 +163,29 @@ const sendOtp = async (req, res, next) => {
     console.log(`- Expiry Time: ${expiresAt.toISOString()}`);
 
     // Send Login OTP via Fast2SMS WhatsApp API
-    const fast2smsResult = await fast2smsService.sendLoginOtp({ mobile, otp });
+    let fast2smsResult;
+    try {
+      fast2smsResult = await fast2smsService.sendLoginOtp({ mobile, otp });
+    } catch (smsErr) {
+      await Otp.deleteOne({ _id: storedOtpRecord._id }).catch(() => {});
+      console.error('[SEND LOGIN OTP PROVIDER ERROR]:', smsErr.message);
+      return res.status(503).json({
+        success: false,
+        code: 'OTP_DELIVERY_FAILED',
+        message: 'OTP service temporarily unavailable. Please try again.',
+      });
+    }
+
+    if (!fast2smsResult || fast2smsResult.success === false) {
+      await Otp.deleteOne({ _id: storedOtpRecord._id }).catch(() => {});
+      console.error('[SEND LOGIN OTP PROVIDER REJECTED]:', JSON.stringify(fast2smsResult?.data || {}));
+      return res.status(502).json({
+        success: false,
+        code: 'OTP_DELIVERY_REJECTED',
+        message: 'Unable to send OTP. Please verify your mobile number and try again.',
+      });
+    }
+
     console.log(`- Fast2SMS Send Result:`, JSON.stringify(fast2smsResult, null, 2));
     console.log('════════════════════════════════════════════════════════════════');
 

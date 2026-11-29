@@ -26,7 +26,7 @@ abstract final class AppConfig {
 
   static const String _lanIp = String.fromEnvironment(
     'LAN_IP',
-    defaultValue: '10.10.51.231',
+    defaultValue: '',
   );
 
   static late String _initializedBaseUrl;
@@ -78,10 +78,13 @@ abstract final class AppConfig {
         if (isEmulator) {
           // Android Emulator: 10.0.2.2 routes to host machine
           _initializedBaseUrl = 'http://10.0.2.2:5000/api';
+        } else if (_lanIp.isNotEmpty) {
+          // Physical device with explicit --dart-define=LAN_IP=...
+          _initializedBaseUrl = 'http://$_lanIp:5000/api';
         } else {
-          // Physical device: use LAN IP — set LAN_IP via --dart-define or fallback
-          final lanIp = _lanIp.isNotEmpty ? _lanIp : '10.10.51.231';
-          _initializedBaseUrl = 'http://$lanIp:5000/api';
+          // Physical device without explicit LAN_IP: use HTTPS production API
+          // so shared debug/profile APKs never fail on unreachable LAN IPs or Android cleartext blocks
+          _initializedBaseUrl = 'https://a1rechargeapp.onrender.com/api';
         }
       } else {
         _initializedBaseUrl = 'http://localhost:5000/api';

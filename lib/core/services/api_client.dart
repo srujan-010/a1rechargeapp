@@ -298,13 +298,22 @@ class ApiClient {
     T Function(Object? json)? fromJson,
   }) async {
     try {
-      final response = await _dio.post<Map<String, dynamic>>(
+      final response = await _dio.post<dynamic>(
         path,
         data: data,
         queryParameters: queryParameters,
         options: headers != null ? Options(headers: headers) : null,
       );
-      return ApiResponse<T>.fromJson(response.data!, fromJson);
+      final raw = response.data;
+      if (raw is! Map) {
+        AppLogger.error('POST $path returned non-JSON body (status ${response.statusCode})', tag: 'ApiClient');
+        throw ServerException(
+          message: 'Server returned an invalid response. Please try again.',
+          statusCode: response.statusCode,
+        );
+      }
+      final map = raw is Map<String, dynamic> ? raw : Map<String, dynamic>.from(raw);
+      return ApiResponse<T>.fromJson(map, fromJson);
     } on DioException catch (e) {
       throw _mapDioException(e);
     } catch (e, stack) {
@@ -500,13 +509,24 @@ class ApiClient {
             fieldErrors: fieldErrors,
           );
         }
+        if (statusCode == 429) {
+          return ServerException(
+            message: message != 'An unexpected error occurred.'
+                ? message
+                : 'Too many requests. Please wait before trying again.',
+            statusCode: statusCode,
+            code: code ?? 'RATE_LIMITED',
+          );
+        }
         if (statusCode != null && [502, 503, 504].contains(statusCode)) {
           AppLogger.error('Server is waking up (Render cold start) or gateway error: $statusCode', tag: 'Network');
           return NetworkException.serverWakingUp;
         }
         if (statusCode != null && statusCode >= 500) {
           return ServerException(
-            message: message,
+            message: message != 'An unexpected error occurred.'
+                ? message
+                : 'Service temporarily unavailable. Please try again.',
             statusCode: statusCode,
             code: code,
           );
@@ -522,10 +542,33 @@ class ApiClient {
 
       case DioExceptionType.unknown:
       case DioExceptionType.badCertificate:
-        if (e.error.toString().contains('SocketException')) {
-          return NetworkException.noConnection;
+        final errStr = '${e.error ?? ''} ${e.message ?? ''}'.toLowerCase();
+        if (errStr.contains('socketexception') ||
+            errStr.contains('failed host lookup') ||
+            errStr.contains('network is unreachable') ||
+            errStr.contains('connection reset') ||
+            errStr.contains('connection refused')) {
+          return const NetworkException(
+            message: 'Network connection error. Please check your internet connection.',
+            isNoConnection: true,
+          );
         }
-        return UnknownException.from(e);
+        if (errStr.contains('handshake') ||
+            errStr.contains('certificate') ||
+            errStr.contains('tls')) {
+          return const NetworkException(
+            message: 'Unable to establish a secure connection. Please try again.',
+          );
+        }
+        if (errStr.contains('cleartext')) {
+          return const NetworkException(
+            message: 'Insecure network configuration detected. Please update the app.',
+          );
+        }
+        return const NetworkException(
+          message: 'Network connection error. Please check your internet connection.',
+          isNoConnection: true,
+        );
     }
   }
 }
