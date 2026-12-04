@@ -18,9 +18,15 @@ class CurrentBillPaymentService {
     const { orderId, consumerIdentifier, amount, operatorCode, serviceType } = options;
 
     try {
+      const token = process.env.A1TOPUP_API_TOKEN
+        ? String(process.env.A1TOPUP_API_TOKEN).trim()
+        : config.token;
+      if (!token) {
+        throw new Error('A1Topup API token is not configured.');
+      }
+
       const payload = {
-        username: config.username,
-        pwd: config.password,
+        token,
         format: config.format || 'json',
         number: consumerIdentifier,
         amount: amount,
@@ -28,13 +34,12 @@ class CurrentBillPaymentService {
         orderid: orderId,
       };
 
-      const safeParams = { ...payload, pwd: '***' };
-      const fullUrl = `${config.baseUrl}/recharge/api?username=${payload.username}&pwd=***&format=${payload.format}&number=${payload.number}&amount=${payload.amount}&operatorcode=${payload.operatorcode}&orderid=${payload.orderid}`;
+      const maskedUrl = `${config.baseUrl}/recharge/api?token=***&format=${payload.format}&number=${payload.number}&amount=${payload.amount}&operatorcode=${payload.operatorcode}&orderid=${payload.orderid}`;
 
       console.log('\n==================================================');
       console.log(`[LOG 4] Calling https://business.a1topup.com/recharge/api`);
       console.log(`[LOG 5] Outbound Request (masked):`);
-      console.log(`  Full URL: ${fullUrl}`);
+      console.log(`  Full URL: ${maskedUrl}`);
       console.log(`  operatorcode: ${payload.operatorcode}`);
       console.log(`  number: ${payload.number}`);
       console.log(`  amount: ${payload.amount}`);
@@ -346,23 +351,28 @@ class CurrentBillPaymentService {
     }
 
     try {
+      const token = process.env.A1TOPUP_API_TOKEN
+        ? String(process.env.A1TOPUP_API_TOKEN).trim()
+        : config.token;
+      if (!token) {
+        throw new Error('A1Topup API token is not configured.');
+      }
+
       // Poll A1 Topup Status API
       const payload = {
-        username: config.username,
-        pwd: config.password,
+        token,
         format: config.format || 'json',
         orderid: orderId,
       };
 
-      const safeParams = { ...payload, pwd: '***' };
-      const fullUrl = `https://business.a1topup.com/recharge/status?username=${payload.username}&pwd=***&orderid=${orderId}&format=${payload.format}`;
+      const maskedUrl = `${config.baseUrl}/recharge/status?token=***&orderid=${orderId}&format=${payload.format}`;
       
       console.log('\n==================================================');
       console.log(`[STATUS CHECK] OUTBOUND REQUEST for OrderId: ${orderId}`);
       console.log(`Incoming transactionId: ${orderId}`);
       console.log(`Stored orderId: ${transaction.orderId}`);
       console.log(`Calling A1Topup Status API...`);
-      console.log(`Full provider URL: ${fullUrl}`);
+      console.log(`Provider URL (masked): ${maskedUrl}`);
 
       const response = await this.client.get('/recharge/status', { params: payload });
 

@@ -8,20 +8,18 @@ async function testLiveConnection() {
   console.log('\n====================================================');
   console.log('[TESTING A1TOPUP ENVIRONMENT & CONFIG]');
   console.log(`A1TOPUP_BASE_URL: ${config.baseUrl}`);
-  console.log(`A1TOPUP_USERNAME: ${config.username ? config.username : 'MISSING / UNDEFINED'}`);
-  console.log(`A1TOPUP_PASSWORD: ${config.password ? '*** (SET)' : 'MISSING / UNDEFINED'}`);
+  console.log(`A1TOPUP_API_TOKEN: ${config.token ? '*** (SET)' : 'MISSING / UNDEFINED'}`);
   console.log(`A1TOPUP_FORMAT: ${config.format}`);
   console.log('====================================================\n');
 
-  if (!config.username || !config.password) {
-    console.error('CRITICAL: A1Topup username or password is missing in environment variables!');
+  if (!config.token) {
+    console.error('CRITICAL: A1TOPUP_API_TOKEN is missing in environment variables!');
     return;
   }
 
   const testOrderId = `A1RTEST${Date.now()}`;
   const payload = {
-    username: config.username,
-    pwd: config.password,
+    token: config.token,
     format: config.format || 'json',
     number: '8275366399',
     amount: 10,
@@ -32,8 +30,7 @@ async function testLiveConnection() {
 
   const safeParams = {
     ...payload,
-    username: config.username ? `${config.username.substring(0, 3)}***` : '***',
-    pwd: '***',
+    token: '***',
   };
 
   console.log('[A1TOPUP LIVE HTTP REQUEST]');

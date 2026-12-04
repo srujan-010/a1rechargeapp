@@ -83,6 +83,10 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 # Credentials & Secrets
+.env
+.env.*
+!.env.example
+backend/.env
 key.properties
 *.keystore
 *.jks

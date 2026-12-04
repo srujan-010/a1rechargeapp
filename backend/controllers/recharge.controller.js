@@ -60,7 +60,24 @@ const checkProviderBalance = async (req, res, next) => {
       },
     });
   } catch (error) {
-    next(error);
+    // Retain last successfully fetched balance from DB — never reset to ₹0 on failure
+    const lastWallet = await ProviderWallet.findOne({ providerName: 'A1Topup' }).lean().catch(() => null);
+    const statusCode = error.statusCode || (error.code === 'PROVIDER_AUTH_FAILED' ? 401 : 502);
+    return res.status(statusCode).json({
+      success: false,
+      code: error.code || 'PROVIDER_BALANCE_ERROR',
+      message: error.message || 'Unable to fetch provider balance. Please retry.',
+      retryable: true,
+      data: lastWallet
+        ? {
+            providerName: lastWallet.providerName,
+            balance: lastWallet.balance,
+            currency: lastWallet.currency || 'INR',
+            lastCheckedAt: lastWallet.lastCheckedAt,
+            isCachedFallback: true,
+          }
+        : null,
+    });
   }
 };
 

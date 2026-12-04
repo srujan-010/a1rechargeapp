@@ -12,27 +12,44 @@ class A1TopupProvider extends ProviderInterface {
     });
   }
 
+  _getToken() {
+    const token = process.env.A1TOPUP_API_TOKEN
+      ? String(process.env.A1TOPUP_API_TOKEN).trim()
+      : config.token;
+    return token || '';
+  }
+
+  _isAuthErrorMessage(msg) {
+    const lower = String(msg || '').toLowerCase();
+    return (
+      lower.includes('token') ||
+      lower.includes('auth') ||
+      lower.includes('unauthorized') ||
+      lower.includes('credential') ||
+      lower.includes('invalid key')
+    );
+  }
+
   /**
-   * Health check validates configuration, reachability, and authentication.
+   * Health check validates configuration, reachability, and token authentication.
    */
   async health() {
     try {
-      if (!config.username || !config.password || !config.baseUrl) {
-        throw new Error('A1 Topup configuration is incomplete.');
+      const token = this._getToken();
+      if (!token || !config.baseUrl) {
+        throw new Error('A1Topup API token configuration is incomplete.');
       }
 
       const response = await this.client.get('/recharge/balance', {
         params: {
-          username: config.username,
-          pwd: config.password,
+          token,
           format: config.format,
         }
       });
 
       if (response.status === 200 && response.data) {
-        // Depending on exact A1 Topup API, adapt error checking
-        if (response.data.status === 'ERROR') {
-            throw new Error(`Provider Auth Failed: ${response.data.message || 'Invalid credentials'}`);
+        if (response.data.status === 'ERROR' || response.data.status === 'FAILED') {
+          throw new Error(`Provider Auth Failed: ${response.data.message || 'Invalid API token'}`);
         }
 
         return {
@@ -55,38 +72,85 @@ class A1TopupProvider extends ProviderInterface {
   }
 
   /**
-   * Check balance of A1 Topup Wallet
+   * Check balance of A1 Topup Wallet using token authentication.
+   * Distinguishes authentication failures, balance parsing failures, and network failures.
    */
   async balance() {
-    try {
-      if (!config.username || !config.password || !config.baseUrl) {
-        throw new Error('A1 Topup configuration is incomplete.');
-      }
+    const token = this._getToken();
+    if (!token || !config.baseUrl) {
+      const err = new Error('A1Topup API token is not configured.');
+      err.code = 'PROVIDER_AUTH_FAILED';
+      err.statusCode = 401;
+      throw err;
+    }
 
+    try {
       const response = await this.client.get('/recharge/balance', {
         params: {
-          username: config.username,
-          pwd: config.password,
+          token,
           format: config.format,
         }
       });
 
-      if (response.status === 200 && response.data) {
-        if (response.data.status === 'ERROR') {
-            throw new Error(`Failed to fetch balance: ${response.data.message}`);
+      const data = response.data;
+      if (response.status === 200 && data && typeof data === 'object') {
+        const rawStatus = String(data.status || data.Status || '').toUpperCase();
+        if (rawStatus === 'ERROR' || rawStatus === 'FAILED') {
+          const msg = data.message || data.errmsg || 'Provider rejected authentication token';
+          const err = new Error(`Provider Auth Failed: ${msg}`);
+          err.code = this._isAuthErrorMessage(msg) ? 'PROVIDER_AUTH_FAILED' : 'PROVIDER_BALANCE_ERROR';
+          err.statusCode = err.code === 'PROVIDER_AUTH_FAILED' ? 401 : 502;
+          throw err;
+        }
+
+        const rawBalance = data.balance ?? data.Balance ?? data.wallet_balance;
+        if (rawBalance === undefined || rawBalance === null || String(rawBalance).trim() === '') {
+          const parseErr = new Error('Provider balance field missing in response.');
+          parseErr.code = 'PROVIDER_BALANCE_PARSE_ERROR';
+          parseErr.statusCode = 502;
+          throw parseErr;
+        }
+
+        const parsedBalance = Number(rawBalance);
+        if (!Number.isFinite(parsedBalance)) {
+          const parseErr = new Error('Provider balance response could not be parsed.');
+          parseErr.code = 'PROVIDER_BALANCE_PARSE_ERROR';
+          parseErr.statusCode = 502;
+          throw parseErr;
         }
 
         return {
           success: true,
-          balance: parseFloat(response.data.balance || 0),
+          balance: parsedBalance,
           currency: 'INR',
         };
       }
 
-      throw new Error(`Unexpected provider response status: ${response.status}`);
+      const parseErr = new Error(`Unexpected provider response status: ${response.status}`);
+      parseErr.code = 'PROVIDER_BALANCE_PARSE_ERROR';
+      parseErr.statusCode = 502;
+      throw parseErr;
     } catch (error) {
-      console.error('[A1TopupProvider] Balance check failed:', error.message);
-      throw new Error(`Provider Balance Error: ${error.response?.data?.message || error.message}`);
+      if (error.code && error.statusCode) {
+        console.error(`[A1TopupProvider] Balance check failed (${error.code}):`, error.message);
+        throw error;
+      }
+
+      const httpStatus = error.response?.status;
+      const respMsg = error.response?.data?.message || error.message;
+      if (httpStatus === 401 || httpStatus === 403 || this._isAuthErrorMessage(respMsg)) {
+        const authErr = new Error(`Provider Authentication Failed: ${respMsg}`);
+        authErr.code = 'PROVIDER_AUTH_FAILED';
+        authErr.statusCode = 401;
+        console.error('[A1TopupProvider] Balance auth failed:', authErr.message);
+        throw authErr;
+      }
+
+      const netErr = new Error(`Provider Network Error: ${respMsg}`);
+      netErr.code = 'PROVIDER_NETWORK_ERROR';
+      netErr.statusCode = 503;
+      console.error('[A1TopupProvider] Balance network error:', netErr.message);
+      throw netErr;
     }
   }
 
@@ -95,22 +159,23 @@ class A1TopupProvider extends ProviderInterface {
    */
   async operators() {
     try {
-      // Endpoint depends on actual A1 Topup docs. Assuming /api/operators
+      const token = this._getToken();
+      if (!token) {
+        throw new Error('A1Topup API token is not configured.');
+      }
+
       const response = await this.client.get('/api/operators', {
         params: {
-          username: config.username,
-          password: config.password,
+          token,
           format: config.format,
         }
       });
 
       if (response.status === 200 && response.data) {
         if (response.data.status === 'ERROR') {
-            throw new Error(`Failed to fetch operators: ${response.data.message}`);
+          throw new Error(`Failed to fetch operators: ${response.data.message}`);
         }
         
-        // Normalize response to generic format
-        // Assumes provider returns an array or object containing operators
         return {
           success: true,
           data: response.data.operators || response.data,
@@ -129,11 +194,14 @@ class A1TopupProvider extends ProviderInterface {
    */
   async plans(operatorCode, circleCode) {
     try {
-      // Assuming /api/plans
+      const token = this._getToken();
+      if (!token) {
+        throw new Error('A1Topup API token is not configured.');
+      }
+
       const response = await this.client.get('/api/plans', {
         params: {
-          username: config.username,
-          password: config.password,
+          token,
           format: config.format,
           operator: operatorCode,
           circle: circleCode,
@@ -142,7 +210,7 @@ class A1TopupProvider extends ProviderInterface {
 
       if (response.status === 200 && response.data) {
         if (response.data.status === 'ERROR') {
-            throw new Error(`Failed to fetch plans: ${response.data.message}`);
+          throw new Error(`Failed to fetch plans: ${response.data.message}`);
         }
         
         return {
@@ -163,10 +231,23 @@ class A1TopupProvider extends ProviderInterface {
   async recharge(options) {
     const { orderId, mobileNumber, amount, operatorCode, circleCode, serviceType, accountType } = options;
     const finalCircleCode = (circleCode && String(circleCode).trim() !== '') ? String(circleCode).trim() : '4';
+    const token = this._getToken();
+
+    if (!token) {
+      return {
+        success: false,
+        status: 'FAILED',
+        globalStatus: 'failed',
+        isTerminal: true,
+        message: 'Provider API token is not configured.',
+        providerTransactionId: null,
+        operatorReference: null,
+        orderId,
+      };
+    }
 
     const payload = {
-      username: config.username,
-      pwd: config.password,
+      token,
       format: config.format || 'json',
       number: mobileNumber,
       amount: amount,
@@ -178,8 +259,7 @@ class A1TopupProvider extends ProviderInterface {
     const safeParams = {
       endpoint: `${config.baseUrl}/recharge/api`,
       method: 'GET',
-      username: config.username ? `${config.username.substring(0, 3)}***` : '***',
-      pwd: '***',
+      token: '***',
       circlecode: finalCircleCode,
       operatorcode: operatorCode,
       number: mobileNumber ? `${mobileNumber.substring(0, 4)}***${mobileNumber.substring(mobileNumber.length - 2)}` : '***',
@@ -245,12 +325,16 @@ class A1TopupProvider extends ProviderInterface {
    */
   async status(orderId) {
     try {
+      const token = this._getToken();
+      if (!token) {
+        throw new Error('A1Topup API token is not configured.');
+      }
+
       const response = await this.client.get('/recharge/status', {
         params: {
-          username: config.username,
-          pwd: config.password,
+          token,
           format: config.format,
-          orderid: orderId, // Actually the docs say orderid
+          orderid: orderId,
         }
       });
 
