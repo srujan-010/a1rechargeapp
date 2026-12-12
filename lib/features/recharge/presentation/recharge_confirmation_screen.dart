@@ -783,7 +783,39 @@ class _RechargeConfirmationScreenState extends ConsumerState<RechargeConfirmatio
                 Builder(
                   builder: (context) {
                     final mpinState = ref.watch(walletMpinProvider);
-                    final mpinLength = mpinState.walletMpinLength;
+                    if (!mpinState.isConfigConfirmed) {
+                      if (!mpinState.isConfigLoading && mpinState.error == null) {
+                        Future.microtask(() => ref.read(walletMpinProvider.notifier).fetchStatus());
+                      }
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 20),
+                          child: mpinState.isConfigLoading
+                              ? const Column(
+                                  children: [
+                                    CircularProgressIndicator(),
+                                    SizedBox(height: 12),
+                                    Text('Loading Wallet MPIN configuration...', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                                  ],
+                                )
+                              : Column(
+                                  children: [
+                                    const Text(
+                                      'Unable to load Wallet MPIN configuration.',
+                                      style: TextStyle(color: AppColors.error, fontWeight: FontWeight.w500),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    TextButton.icon(
+                                      onPressed: () => ref.read(walletMpinProvider.notifier).fetchStatus(),
+                                      icon: const Icon(Icons.refresh),
+                                      label: const Text('Retry'),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                      );
+                    }
+                    final mpinLength = mpinState.confirmedMpinLength!;
                     return Column(
                       children: [
                         Center(

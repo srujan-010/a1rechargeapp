@@ -166,6 +166,8 @@ class SessionUser {
   final bool hasSecurityPin;
   final bool securityPinEnabled;
   final bool hasWalletMpin;
+  final int? walletMpinLength;
+  final bool biometricPaymentEnabled;
   final bool isVerified;
   final bool isOnboarded;
 
@@ -202,6 +204,8 @@ class SessionUser {
     this.hasSecurityPin = false,
     this.securityPinEnabled = false,
     this.hasWalletMpin = false,
+    this.walletMpinLength,
+    this.biometricPaymentEnabled = false,
     required this.isVerified,
     required this.isOnboarded,
     this.shopName,
@@ -240,6 +244,13 @@ class SessionUser {
     final bool mpinFlag = json['hasWalletMpin'] == true || json['walletMpinConfigured'] == true || json['hasMpin'] == true || json['has_mpin'] == true;
     final bool secPinFlag = json['hasSecurityPin'] == true || json['securityPinConfigured'] == true;
     final bool secPinEnabledFlag = secPinFlag && (json['securityPinEnabled'] != false);
+    final dynamic rawMpinLen = json['walletMpinLength'];
+    final int? parsedMpinLen = (rawMpinLen is int && (rawMpinLen == 4 || rawMpinLen == 6))
+        ? rawMpinLen
+        : (rawMpinLen is num && (rawMpinLen.toInt() == 4 || rawMpinLen.toInt() == 6)
+            ? rawMpinLen.toInt()
+            : null);
+    final bool bioPayFlag = json['biometricPaymentEnabled'] == true;
 
     final user = SessionUser(
       id: extractedId,
@@ -256,6 +267,8 @@ class SessionUser {
       hasSecurityPin: secPinFlag,
       securityPinEnabled: secPinEnabledFlag,
       hasWalletMpin: mpinFlag,
+      walletMpinLength: parsedMpinLen,
+      biometricPaymentEnabled: bioPayFlag,
       isVerified: json['isVerified'] == true || json['is_verified'] == true,
       isOnboarded: json['isOnboarded'] == true || json['is_onboarded'] == true,
       shopName: extractedShopName,
@@ -290,6 +303,11 @@ class SessionUser {
     'gender': gender,
     'avatarUrl': avatarUrl,
     'hasMpin': hasMpin,
+    'hasSecurityPin': hasSecurityPin,
+    'securityPinEnabled': securityPinEnabled,
+    'hasWalletMpin': hasWalletMpin,
+    if (walletMpinLength != null) 'walletMpinLength': walletMpinLength,
+    'biometricPaymentEnabled': biometricPaymentEnabled,
     'isVerified': isVerified,
     'isOnboarded': isOnboarded,
     'shopName': shopName,

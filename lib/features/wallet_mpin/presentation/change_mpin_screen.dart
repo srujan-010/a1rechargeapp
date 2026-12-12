@@ -83,7 +83,31 @@ class _ChangeMpinScreenState extends ConsumerState<ChangeMpinScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(walletMpinProvider);
-    final currentLength = state.walletMpinLength;
+    if (!state.isConfigConfirmed) {
+      if (!state.isConfigLoading && state.error == null) {
+        Future.microtask(() => ref.read(walletMpinProvider.notifier).fetchStatus());
+      }
+      return Scaffold(
+        appBar: AppBar(title: const Text('Change MPIN')),
+        body: Center(
+          child: state.isConfigLoading
+              ? const CircularProgressIndicator()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Unable to load Wallet MPIN configuration.'),
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: () => ref.read(walletMpinProvider.notifier).fetchStatus(),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    }
+    final currentLength = state.confirmedMpinLength!;
 
     final defaultPinTheme = PinTheme(
       width: 45,

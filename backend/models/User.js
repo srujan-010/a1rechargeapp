@@ -362,6 +362,7 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     hasWalletMpin: !!(this.walletMpinHash || this.mpinHash),
     walletMpinConfigured: !!(this.walletMpinHash || this.mpinHash),
     walletMpinLength: this.walletMpinLength || 6,
+    walletMpinUpdatedAt: this.walletMpinUpdatedAt || null,
     biometricPaymentEnabled: !!this.biometricPaymentEnabled,
     hasMpin: !!(this.walletMpinHash || this.mpinHash),
     recentContacts: this.recentContacts || [],

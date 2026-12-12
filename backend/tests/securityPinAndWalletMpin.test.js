@@ -353,4 +353,40 @@ describe('Customizable 4/6-Digit Wallet MPIN & Biometric Payment Auth Tests', ()
     expect(disableRes.statusCode).toBe(200);
     expect(currentUser.biometricPaymentEnabled).toBe(false);
   });
+
+  test('verifyMpin enforces configured length (4 vs 6) and toSafeJSON preserves independent retailer lengths', async () => {
+    const salt = await bcrypt.genSalt(10);
+    currentUser.walletMpinHash = await bcrypt.hash('0129', salt);
+    currentUser.walletMpinLength = 4;
+
+    const retailerB = new User({
+      retailerId: 'RET_BIO_02',
+      name: 'Six Digit Retailer',
+      phone: '9998887775',
+      role: 'retailer',
+      walletMpinHash: await bcrypt.hash('654321', salt),
+      walletMpinLength: 6,
+    });
+
+    expect(currentUser.toSafeJSON().walletMpinLength).toBe(4);
+    expect(retailerB.toSafeJSON().walletMpinLength).toBe(6);
+
+    // 4-digit retailer rejects 6-digit input
+    const wrongLenRes = makeRes();
+    await walletMpinController.verifyMpin(
+      { user: currentUser, body: { mpin: '012900' } },
+      wrongLenRes,
+      makeNext(wrongLenRes),
+    );
+    expect(wrongLenRes.statusCode).toBe(400);
+
+    // 4-digit retailer accepts exact 4-digit input with leading zero
+    const okRes = makeRes();
+    await walletMpinController.verifyMpin(
+      { user: currentUser, body: { mpin: '0129' } },
+      okRes,
+      makeNext(okRes),
+    );
+    expect(okRes.statusCode).toBe(200);
+  });
 });

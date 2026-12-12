@@ -98,12 +98,19 @@ const createMpin = async (req, res, next) => {
 const verifyMpin = async (req, res, next) => {
   try {
     const { mpin, walletMpin } = req.body;
-    const inputMpin = walletMpin || mpin;
+    const rawInput = walletMpin !== undefined ? walletMpin : mpin;
+    const inputMpin = rawInput !== undefined && rawInput !== null ? String(rawInput) : '';
     const user = req.user;
 
     if (!inputMpin) {
       res.status(400);
       throw new Error('Wallet MPIN is required');
+    }
+
+    const configuredLength = user.walletMpinLength === 4 ? 4 : 6;
+    if (inputMpin.length !== configuredLength || !/^\d+$/.test(inputMpin)) {
+      res.status(400);
+      throw new Error(`Please enter your ${configuredLength}-digit Wallet MPIN.`);
     }
 
     const isMatch = await user.matchWalletMpin(inputMpin);
@@ -366,6 +373,7 @@ const getStatus = async (req, res, next) => {
       data: {
         walletMpinConfigured: isConfigured,
         walletMpinLength: user.walletMpinLength || 6,
+        walletMpinUpdatedAt: user.walletMpinUpdatedAt || null,
         biometricPaymentEnabled: !!user.biometricPaymentEnabled,
         isLocked,
         lockUntil: activeLock,

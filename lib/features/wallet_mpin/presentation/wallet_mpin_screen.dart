@@ -17,6 +17,9 @@ class WalletMpinScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mpinState = ref.watch(walletMpinProvider);
+    if (!mpinState.isConfigConfirmed && !mpinState.isConfigLoading && mpinState.error == null) {
+      Future.microtask(() => ref.read(walletMpinProvider.notifier).fetchStatus());
+    }
     final bool isConfigured = mpinState.walletMpinConfigured ?? false;
 
     return Scaffold(

@@ -55,6 +55,9 @@ class _VerifyMpinDialogState extends ConsumerState<VerifyMpinDialog> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!ref.read(walletMpinProvider).isConfigConfirmed) {
+        ref.read(walletMpinProvider.notifier).fetchStatus();
+      }
       _focusNode.requestFocus();
     });
   }
@@ -117,11 +120,28 @@ class _VerifyMpinDialogState extends ConsumerState<VerifyMpinDialog> {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 32),
-          if (state.isLoading)
+          if (state.isLoading || state.isConfigLoading)
             const CircularProgressIndicator()
+          else if (!state.isConfigConfirmed)
+            Column(
+              children: [
+                const Text(
+                  'Unable to load Wallet MPIN configuration.',
+                  style: TextStyle(color: AppColors.error, fontWeight: FontWeight.w500),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                TextButton.icon(
+                  onPressed: () => ref.read(walletMpinProvider.notifier).fetchStatus(),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ],
+            )
           else
             Pinput(
-              length: state.walletMpinLength,
+              key: ValueKey('verify_dialog_mpin_${state.confirmedMpinLength}'),
+              length: state.confirmedMpinLength!,
               controller: _pinController,
               focusNode: _focusNode,
               defaultPinTheme: defaultPinTheme,
