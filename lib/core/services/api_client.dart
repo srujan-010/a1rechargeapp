@@ -120,7 +120,10 @@ class ApiClient {
 
             if (error.response?.statusCode == 503 && error.response?.data is Map) {
               final respMap = Map<String, dynamic>.from(error.response!.data as Map);
-              if (respMap['code'] == 'MAINTENANCE_MODE') {
+              final code = respMap['code'] ?? respMap['errorCode'];
+              if (code == 'MAINTENANCE_MODE' ||
+                  code == 'MAINTENANCE_MODE_ACTIVE' ||
+                  respMap['maintenanceMode'] == true) {
                 onMaintenanceDetected?.call(respMap);
                 return handler.next(error);
               }

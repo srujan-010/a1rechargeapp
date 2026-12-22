@@ -147,7 +147,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       final isMaintenanceRoute = state.matchedLocation == RouteNames.maintenance;
       if (maintenanceState.isMaintenanceActive) {
         if (isMaintenanceRoute) return null;
-        AppLogger.info('Router Decision: Maintenance mode active -> redirecting to ${RouteNames.maintenance}', tag: 'Router');
+        AppLogger.info('[MAINTENANCE] Router redirect triggered -> ${RouteNames.maintenance}', tag: 'Maintenance');
         return RouteNames.maintenance;
       }
       if (isMaintenanceRoute) {

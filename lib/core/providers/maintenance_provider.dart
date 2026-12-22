@@ -65,6 +65,13 @@ class MaintenanceNotifier extends StateNotifier<MaintenanceState> {
     });
 
     _startPolling();
+
+    // Immediately fetch authoritative maintenance state on startup
+    Future.microtask(() {
+      if (!_isDisposed) {
+        fetchConfig();
+      }
+    });
   }
 
   void _hydrateFromCache() {
@@ -106,6 +113,13 @@ class MaintenanceNotifier extends StateNotifier<MaintenanceState> {
     _isForeground = true;
     fetchConfig();
     _startPolling();
+
+    // Immediately fetch authoritative maintenance state on startup
+    Future.microtask(() {
+      if (!_isDisposed) {
+        fetchConfig();
+      }
+    });
   }
 
   void onAppPaused() {
@@ -123,6 +137,7 @@ class MaintenanceNotifier extends StateNotifier<MaintenanceState> {
     () async {
       state = state.copyWith(isLoading: true, error: null);
       try {
+        AppLogger.info('[MAINTENANCE] Fetching remote configuration', tag: 'Maintenance');
         final apiClient = _ref.read(apiClientProvider);
         final response = await apiClient
             .get<Map<String, dynamic>>(
@@ -134,7 +149,9 @@ class MaintenanceNotifier extends StateNotifier<MaintenanceState> {
             .timeout(const Duration(seconds: 5));
 
         if (response.success && response.data != null) {
+          AppLogger.info('[MAINTENANCE] API response received', tag: 'Maintenance');
           final nextConfig = MaintenanceConfig.fromJson(response.data!);
+          AppLogger.info('[MAINTENANCE] Parsed maintenanceMode: ${nextConfig.maintenanceMode}', tag: 'Maintenance');
           _applyConfig(nextConfig);
         } else {
           state = state.copyWith(
@@ -179,6 +196,7 @@ class MaintenanceNotifier extends StateNotifier<MaintenanceState> {
       isLoading: false,
       error: null,
     );
+    AppLogger.info('[MAINTENANCE] Provider state updated (maintenanceMode=${nextConfig.maintenanceMode})', tag: 'Maintenance');
 
     // Automatic restoration: refresh authoritative wallet balance & dashboard
     if (wasMaintenance && !nextConfig.maintenanceMode) {

@@ -1,4 +1,4 @@
-const SystemConfig = require('../models/SystemConfig');
+const AppSettings = require('../models/AppSettings');
 const { formatConfigPayload } = require('../controllers/systemConfigController');
 
 /**
@@ -17,20 +17,19 @@ const enforceMaintenanceMode = async (req, res, next) => {
       return next();
     }
 
-    const doc = await SystemConfig.findOne({ key: 'global' }).lean();
+    const doc = await AppSettings.getAuthoritativeSettings();
     if (doc && doc.maintenanceMode === true) {
       const payload = formatConfigPayload(doc);
       return res.status(503).json({
         success: false,
-        code: 'MAINTENANCE_MODE',
-        message: payload.maintenanceMessage,
+        code: 'MAINTENANCE_MODE_ACTIVE',
+        message: 'A1Recharge is temporarily under maintenance.',
         data: payload,
       });
     }
 
     return next();
   } catch (err) {
-    // Fail open only if config DB read transiently errors; do not crash unrelated routes
     return next();
   }
 };

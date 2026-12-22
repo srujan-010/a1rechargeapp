@@ -94,17 +94,17 @@ const { enforceMaintenanceMode } = require('./middleware/maintenanceMiddleware')
 
 // Routes
 app.use('/api/system', require('./routes/systemConfigRoutes'));
-app.use('/api/auth', require('./routes/authRoutes'));
-app.use('/api/user', require('./routes/userRoutes'));
-app.use('/api/personal', require('./routes/personalRoutes'));
+app.use('/api/auth', enforceMaintenanceMode, require('./routes/authRoutes'));
+app.use('/api/user', enforceMaintenanceMode, require('./routes/userRoutes'));
+app.use('/api/personal', enforceMaintenanceMode, require('./routes/personalRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/wallet', enforceMaintenanceMode, require('./routes/walletRoutes'));
 app.use('/api/wallet', enforceMaintenanceMode, require('./routes/razorpayRoutes'));
 app.post('/api/webhooks/razorpay', require('./controllers/razorpayWalletController').handleWebhook);
 app.use('/api/wallet-mpin', enforceMaintenanceMode, require('./routes/walletMpinRoutes'));
-app.use('/api/security-pin', require('./routes/securityPinRoutes'));
+app.use('/api/security-pin', enforceMaintenanceMode, require('./routes/securityPinRoutes'));
 app.use('/api/services', enforceMaintenanceMode, require('./routes/serviceRoutes'));
-app.use('/api/provider/a1topup', require('./routes/recharge.routes'));
+app.use('/api/provider/a1topup', enforceMaintenanceMode, require('./routes/recharge.routes'));
 app.use('/api/bank', require('./routes/bankRoutes'));
 app.use('/api/kyc', require('./routes/kycRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));

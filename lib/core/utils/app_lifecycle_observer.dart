@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/security_pin/providers/security_pin_provider.dart';
 import '../../core/providers/core_providers.dart';
+import '../../core/providers/maintenance_provider.dart';
 import '../../core/utils/logger.dart';
 
 import '../../features/payment/providers/payment_session_provider.dart';
@@ -40,6 +41,7 @@ class _AppLifecycleObserverState extends ConsumerState<AppLifecycleObserver> wit
     final paymentSession = ref.read(paymentSessionProvider);
 
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.inactive) {
+      ref.read(maintenanceProvider.notifier).onAppPaused();
       ref.read(walletSyncManagerProvider).onAppPaused();
       if (paymentSession.isPaymentInProgress) {
         AppLogger.info('[LIFECYCLE] Active external payment session detected (${paymentSession.status}). Background relock suppressed.', tag: 'LIFECYCLE');
@@ -47,7 +49,8 @@ class _AppLifecycleObserverState extends ConsumerState<AppLifecycleObserver> wit
       }
       _pausedAt ??= DateTime.now();
     } else if (state == AppLifecycleState.resumed) {
-      // Trigger automatic real-time wallet & transaction synchronization on app resume
+      // Trigger automatic real-time maintenance, wallet & transaction synchronization on app resume
+      ref.read(maintenanceProvider.notifier).onAppResumed();
       ref.read(walletSyncManagerProvider).onAppResumed();
 
       if (paymentSession.isPaymentInProgress) {

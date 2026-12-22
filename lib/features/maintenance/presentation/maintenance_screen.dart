@@ -5,12 +5,24 @@ import '../../../core/config/app_config.dart';
 import '../../../core/constants/asset_paths.dart';
 import '../../../core/providers/maintenance_provider.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/logger.dart';
 
-class MaintenanceScreen extends ConsumerWidget {
+class MaintenanceScreen extends ConsumerStatefulWidget {
   const MaintenanceScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MaintenanceScreen> createState() => _MaintenanceScreenState();
+}
+
+class _MaintenanceScreenState extends ConsumerState<MaintenanceScreen> {
+  @override
+  void initState() {
+    super.initState();
+    AppLogger.info('[MAINTENANCE] MaintenanceScreen displayed', tag: 'Maintenance');
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final maintState = ref.watch(maintenanceProvider);
     final config = maintState.config;
 
