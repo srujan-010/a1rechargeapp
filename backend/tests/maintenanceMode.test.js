@@ -1,9 +1,9 @@
-const SystemConfig = require('../models/SystemConfig');
+const AppSettings = require('../models/AppSettings');
 const realtimeService = require('../services/realtime.service');
 const { getSystemConfig, updateMaintenanceMode } = require('../controllers/systemConfigController');
 const { enforceMaintenanceMode } = require('../middleware/maintenanceMiddleware');
 
-describe('Global Maintenance Mode Backend Tests', () => {
+describe('Global Maintenance Mode Backend Tests (AppSettings)', () => {
   function makeRes() {
     return {
       statusCode: 200,
@@ -23,15 +23,14 @@ describe('Global Maintenance Mode Backend Tests', () => {
     jest.restoreAllMocks();
   });
 
-  test('GET /api/system/config returns maintenance configuration', async () => {
-    jest.spyOn(SystemConfig, 'getGlobalConfig').mockResolvedValue({
-      key: 'global',
-      maintenanceMode: false,
+  test('GET /api/system/config reads authoritative AppSettings', async () => {
+    jest.spyOn(AppSettings, 'getAuthoritativeSettings').mockResolvedValue({
+      maintenanceMode: true,
       maintenanceTitle: "We're Under Maintenance!",
       maintenanceMessage: 'Scheduled upgrade in progress.',
       expectedRestorationMessage: 'Back at 2:00 PM IST.',
-      maintenanceImageUrl: '',
-      updatedAt: new Date('2026-12-22T08:00:00Z'),
+      maintenanceIllustration: 'https://example.com/maint.png',
+      maintenanceUpdatedAt: new Date('2026-12-22T08:00:00Z'),
     });
 
     const res = makeRes();
@@ -39,23 +38,28 @@ describe('Global Maintenance Mode Backend Tests', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.data.maintenanceMode).toBe(false);
+    expect(res.body.data.maintenanceMode).toBe(true);
     expect(res.body.data.maintenanceTitle).toBe("We're Under Maintenance!");
     expect(res.body.data.expectedRestorationMessage).toBe('Back at 2:00 PM IST.');
+    expect(res.body.data.maintenanceImageUrl).toBe('https://example.com/maint.png');
   });
 
-  test('PUT /api/system/maintenance enables maintenance and broadcasts SSE system.maintenance', async () => {
+  test('PUT /api/system/maintenance updates AppSettings and broadcasts SSE system.maintenance', async () => {
     const updatedDoc = {
-      key: 'global',
       maintenanceMode: true,
       maintenanceTitle: 'Emergency Maintenance',
       maintenanceMessage: 'Upgrading payment rails.',
       expectedRestorationMessage: 'Back in 30 minutes.',
-      maintenanceImageUrl: 'https://example.com/maint.png',
-      updatedAt: new Date('2026-12-22T08:10:00Z'),
+      maintenanceIllustration: 'https://example.com/maint.png',
+      maintenanceUpdatedAt: new Date('2026-12-22T08:10:00Z'),
     };
 
-    jest.spyOn(SystemConfig, 'findOneAndUpdate').mockReturnValue({
+    jest.spyOn(AppSettings, 'findOne').mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue({ _id: 'settings_1' }),
+      }),
+    });
+    jest.spyOn(AppSettings, 'findByIdAndUpdate').mockReturnValue({
       lean: jest.fn().mockResolvedValue(updatedDoc),
     });
     const broadcastSpy = jest.spyOn(realtimeService, 'broadcast').mockImplementation(() => {});
@@ -69,7 +73,7 @@ describe('Global Maintenance Mode Backend Tests', () => {
           maintenanceTitle: 'Emergency Maintenance',
           maintenanceMessage: 'Upgrading payment rails.',
           expectedRestorationMessage: 'Back in 30 minutes.',
-          maintenanceImageUrl: 'https://example.com/maint.png',
+          maintenanceIllustration: 'https://example.com/maint.png',
         },
       },
       res,
@@ -87,14 +91,12 @@ describe('Global Maintenance Mode Backend Tests', () => {
     );
   });
 
-  test('enforceMaintenanceMode blocks retailer requests with 503 while allowing admin and SSE', async () => {
-    jest.spyOn(SystemConfig, 'findOne').mockReturnValue({
-      lean: jest.fn().mockResolvedValue({
-        maintenanceMode: true,
-        maintenanceTitle: "We're Under Maintenance!",
-        maintenanceMessage: 'Temporarily down.',
-        expectedRestorationMessage: 'Soon.',
-      }),
+  test('enforceMaintenanceMode blocks retailer requests with 503 MAINTENANCE_MODE_ACTIVE while allowing admin and SSE', async () => {
+    jest.spyOn(AppSettings, 'getAuthoritativeSettings').mockResolvedValue({
+      maintenanceMode: true,
+      maintenanceTitle: "We're Under Maintenance!",
+      maintenanceMessage: 'Temporarily down.',
+      expectedRestorationMessage: 'Soon.',
     });
 
     // Retailer blocked with 503
@@ -106,7 +108,8 @@ describe('Global Maintenance Mode Backend Tests', () => {
       retailerNext
     );
     expect(retailerRes.statusCode).toBe(503);
-    expect(retailerRes.body.code).toBe('MAINTENANCE_MODE');
+    expect(retailerRes.body.code).toBe('MAINTENANCE_MODE_ACTIVE');
+    expect(retailerRes.body.message).toBe('A1Recharge is temporarily under maintenance.');
     expect(retailerNext).not.toHaveBeenCalled();
 
     // Admin allowed

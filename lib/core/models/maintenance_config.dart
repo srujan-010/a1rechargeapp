@@ -30,7 +30,9 @@ class MaintenanceConfig {
           : 'A1Recharge is temporarily unavailable while we perform important system improvements. We appreciate your patience.',
       expectedRestorationMessage:
           (map['expectedRestorationMessage'] as String?)?.trim() ?? "We'll be back soon.",
-      maintenanceImageUrl: (map['maintenanceImageUrl'] as String?)?.trim() ?? '',
+      maintenanceImageUrl: (map['maintenanceImageUrl'] as String?)?.trim().isNotEmpty == true
+          ? (map['maintenanceImageUrl'] as String).trim()
+          : ((map['maintenanceIllustration'] as String?)?.trim() ?? ''),
       updatedAt: map['updatedAt'] != null
           ? DateTime.tryParse(map['updatedAt'].toString())
           : null,
