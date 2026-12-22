@@ -157,10 +157,18 @@ class SecurityPinNotifier extends StateNotifier<SecurityPinState> {
       final user = _ref.read(sessionProvider).valueOrNull;
       final bool isConfigured = user?.hasSecurityPin == true || localHasPin;
       final bool isEnabled = isConfigured && (user?.securityPinEnabled ?? localEnabled);
-      state = state.copyWith(
-        securityPinConfigured: isConfigured,
-        securityPinEnabled: isEnabled,
-      );
+      if (isConfigured) {
+        state = state.copyWith(
+          securityPinConfigured: true,
+          securityPinEnabled: isEnabled,
+          errorMessage: 'Unable to sync Security PIN status. Using local security state.',
+        );
+      } else {
+        // Do not assume Security PIN is disabled when API fails and local state is unknown
+        state = state.copyWith(
+          errorMessage: 'Unable to verify Security PIN status. Please check your connection.',
+        );
+      }
     }
   }
 

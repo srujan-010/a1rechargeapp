@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'maintenance_provider.dart';
 import '../models/api_response.dart';
 import '../services/api_client.dart';
 import '../services/secure_storage_service.dart';
@@ -29,6 +30,9 @@ final apiClientProvider = Provider<ApiClient>((ref) {
       ref.read(sessionExpiredCounterProvider.notifier).state++;
       ref.invalidate(hasValidJwtProvider);
       ref.invalidate(sessionProvider);
+    },
+    onMaintenanceDetected: (data) {
+      ref.read(maintenanceProvider.notifier).applyRealtimeConfig(data);
     },
   );
 });

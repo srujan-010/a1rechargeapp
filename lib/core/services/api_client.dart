@@ -27,6 +27,7 @@ class ApiClient {
   ApiClient({
     required this.secureStorage,
     this.onSessionExpired,
+    this.onMaintenanceDetected,
   }) {
     _dio = Dio(_baseOptions);
     _setupInterceptors();
@@ -36,6 +37,7 @@ class ApiClient {
 
   final SecureStorageService secureStorage;
   final VoidCallback? onSessionExpired;
+  final void Function(Map<String, dynamic> data)? onMaintenanceDetected;
   late final Dio _dio;
   Completer<bool>? _refreshCompleter;
 
@@ -115,6 +117,14 @@ class ApiClient {
               AppLogger.error('Response Body: [EMPTY]', tag: 'HTTP');
             }
             AppLogger.error('===============================================', tag: 'HTTP');
+
+            if (error.response?.statusCode == 503 && error.response?.data is Map) {
+              final respMap = Map<String, dynamic>.from(error.response!.data as Map);
+              if (respMap['code'] == 'MAINTENANCE_MODE') {
+                onMaintenanceDetected?.call(respMap);
+                return handler.next(error);
+              }
+            }
 
             if (error.response?.statusCode == 401) {
               final reqPath = error.requestOptions.path.toLowerCase();

@@ -8,6 +8,7 @@ import '../../../firebase_options.dart';
 import '../../../core/constants/asset_paths.dart';
 import '../../../core/constants/route_names.dart';
 import '../../../core/providers/core_providers.dart';
+import '../../../core/providers/maintenance_provider.dart';
 import '../../../core/services/local_cache_service.dart';
 import '../../../core/utils/startup_tracker.dart';
 import '../../../core/utils/logger.dart';
@@ -102,6 +103,12 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with TickerProvider
         }).catchError((e) {
           AppLogger.warning('JWT check error: $e', tag: 'Splash');
         }),
+        ref.read(maintenanceProvider.notifier).fetchConfig().timeout(
+          const Duration(seconds: 2),
+          onTimeout: () {},
+        ).catchError((e) {
+          AppLogger.warning('Maintenance config check error: $e', tag: 'Splash');
+        }),
       ]);
     } catch (e) {
       AppLogger.warning('Startup init error: $e', tag: 'Splash');
@@ -111,14 +118,21 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with TickerProvider
     AppLogger.info('[SECURITY_PIN] App startup', tag: 'SECURITY_PIN');
 
     String targetRoute;
-    if (!hasJwt) {
+    if (ref.read(maintenanceProvider).isMaintenanceActive) {
+      targetRoute = RouteNames.maintenance;
+    } else if (!hasJwt) {
       targetRoute = RouteNames.otpLogin;
     } else {
       AppLogger.info('[SECURITY_PIN] Authentication session restored', tag: 'SECURITY_PIN');
 
       // Ensure Security PIN state is resolved BEFORE navigating away from Splash
-      // so the Dashboard NEVER flashes before the Security PIN prompt.
-      await ref.read(securityPinProvider.notifier).ensureInitialized();
+      // with a bounded timeout so an unreachable API never hangs the SplashScreen.
+      await ref.read(securityPinProvider.notifier).ensureInitialized().timeout(
+        const Duration(milliseconds: 1200),
+        onTimeout: () {
+          AppLogger.warning('[SECURITY_PIN] Startup check timed out; proceeding with local state', tag: 'SECURITY_PIN');
+        },
+      );
 
       final secPinState = ref.read(securityPinProvider);
       final isProtectionActive = secPinState.isProtectionActive;

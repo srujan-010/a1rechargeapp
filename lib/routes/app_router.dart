@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/constants/route_names.dart';
 import '../core/providers/core_providers.dart';
+import '../core/providers/maintenance_provider.dart';
+import '../features/maintenance/presentation/maintenance_screen.dart';
 import '../core/utils/logger.dart';
 import '../features/auth/provider/auth_provider.dart';
 import '../features/auth/models/auth_state.dart';
@@ -140,6 +142,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       // Allow splash to always render
       if (isSplash) return null;
 
+      // Global Maintenance Mode guard (highest priority across entire app)
+      final maintenanceState = ref.read(maintenanceProvider);
+      final isMaintenanceRoute = state.matchedLocation == RouteNames.maintenance;
+      if (maintenanceState.isMaintenanceActive) {
+        if (isMaintenanceRoute) return null;
+        AppLogger.info('Router Decision: Maintenance mode active -> redirecting to ${RouteNames.maintenance}', tag: 'Router');
+        return RouteNames.maintenance;
+      }
+      if (isMaintenanceRoute) {
+        if (!isAuthenticated) return RouteNames.otpLogin;
+        if (isProtectionActive && !isUnlocked) return RouteNames.appLock;
+        return RouteNames.dashboard;
+      }
+
       // 0. Active Razorpay Payment Session -> Bypass security lock redirect to preserve payment flow
       if (paymentSession.isPaymentInProgress) {
         AppLogger.info('Router Decision: Active Razorpay Payment Session (${paymentSession.status}). Security PIN lock bypassed.', tag: 'Router');
@@ -173,10 +189,14 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
 
     routes: [
-      // ─── Splash ────────────────────────────────────────────────────
+      // ─── Splash & Maintenance ──────────────────────────────────────
         GoRoute(
           path: RouteNames.splash,
           builder: (context, state) => const SplashScreen(),
+        ),
+        GoRoute(
+          path: RouteNames.maintenance,
+          builder: (context, state) => const MaintenanceScreen(),
         ),
         GoRoute(
           path: RouteNames.onboarding,
@@ -942,6 +962,7 @@ class _SessionListenable extends ChangeNotifier {
     ref.listen(hasValidJwtProvider, (_, __) => notifyListeners());
     ref.listen(securityPinProvider, (_, __) => notifyListeners());
     ref.listen(paymentSessionProvider, (_, __) => notifyListeners());
+    ref.listen(maintenanceProvider, (_, __) => notifyListeners());
   }
 }
 

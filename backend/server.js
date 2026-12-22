@@ -43,7 +43,9 @@ const app = express();
 
 const allowedOrigins = [
   'https://a1recharge.com',
+  'https://www.a1recharge.com',
   'https://staging.a1recharge.com',
+  'https://a1rechargeapp.onrender.com',
 ];
 
 app.use((req, res, next) => {
@@ -62,7 +64,10 @@ app.use((req, res, next) => {
 
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
   const reqHeaders = req.headers['access-control-request-headers'];
-  res.setHeader('Access-Control-Allow-Headers', reqHeaders || '*');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    reqHeaders || 'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-App-Platform, X-App-Version'
+  );
 
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);
@@ -85,28 +90,31 @@ app.use((req, res, next) => {
   next();
 });
 
+const { enforceMaintenanceMode } = require('./middleware/maintenanceMiddleware');
+
 // Routes
+app.use('/api/system', require('./routes/systemConfigRoutes'));
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/user', require('./routes/userRoutes'));
 app.use('/api/personal', require('./routes/personalRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
-app.use('/api/wallet', require('./routes/walletRoutes'));
-app.use('/api/wallet', require('./routes/razorpayRoutes'));
+app.use('/api/wallet', enforceMaintenanceMode, require('./routes/walletRoutes'));
+app.use('/api/wallet', enforceMaintenanceMode, require('./routes/razorpayRoutes'));
 app.post('/api/webhooks/razorpay', require('./controllers/razorpayWalletController').handleWebhook);
-app.use('/api/wallet-mpin', require('./routes/walletMpinRoutes'));
+app.use('/api/wallet-mpin', enforceMaintenanceMode, require('./routes/walletMpinRoutes'));
 app.use('/api/security-pin', require('./routes/securityPinRoutes'));
-app.use('/api/services', require('./routes/serviceRoutes'));
+app.use('/api/services', enforceMaintenanceMode, require('./routes/serviceRoutes'));
 app.use('/api/provider/a1topup', require('./routes/recharge.routes'));
 app.use('/api/bank', require('./routes/bankRoutes'));
 app.use('/api/kyc', require('./routes/kycRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));
 app.use('/api/master', require('./routes/masterData.routes'));
 app.use('/api/commission', require('./routes/commissionRoutes'));
-app.use('/api/dth', require('./routes/dth.routes'));
+app.use('/api/dth', enforceMaintenanceMode, require('./routes/dth.routes'));
 app.use('/api/plans', require('./routes/planapi.routes'));
-app.use('/api/electricity', require('./routes/electricity.routes'));
-app.use('/api/gas', require('./routes/gas'));
-app.use('/api/fastag', require('./routes/fastag'));
+app.use('/api/electricity', enforceMaintenanceMode, require('./routes/electricity.routes'));
+app.use('/api/gas', enforceMaintenanceMode, require('./routes/gas'));
+app.use('/api/fastag', enforceMaintenanceMode, require('./routes/fastag'));
 
 // Serve uploaded KYC documents statically (protected by token in production
 // via a signed-URL proxy; acceptable for local dev).

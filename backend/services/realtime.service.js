@@ -110,6 +110,25 @@ class RealtimeService {
   }
 
   /**
+   * Broadcast a named SSE event to all currently connected clients.
+   */
+  broadcast(eventName, payload) {
+    const eventString = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const [userId, clientSet] of this.clients.entries()) {
+      for (const res of clientSet) {
+        try {
+          res.write(eventString);
+        } catch (err) {
+          clientSet.delete(res);
+        }
+      }
+      if (clientSet.size === 0) {
+        this.clients.delete(userId);
+      }
+    }
+  }
+
+  /**
    * Authoritative wallet update event emitter.
    * Emitted after any balance or hold mutation commits to MongoDB.
    */

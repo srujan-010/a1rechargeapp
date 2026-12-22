@@ -5,6 +5,7 @@
 abstract final class RouteNames {
   // ─── Root ─────────────────────────────────────────────────────────
   static const String splash = '/';
+  static const String maintenance = '/maintenance';
 
   // ─── Authentication ───────────────────────────────────────────────
   static const String onboarding = '/auth/onboarding';

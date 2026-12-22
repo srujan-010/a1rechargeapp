@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_config.dart';
 import '../providers/core_providers.dart';
+import '../providers/maintenance_provider.dart';
 import '../services/connectivity_service.dart';
 import '../services/local_cache_service.dart';
 import '../services/notification_service.dart';
@@ -278,6 +279,12 @@ class WalletSyncManager {
 
       AppLogger.info('[WALLET_SYNC] Received real-time event: "$eventName" -> $dataJson', tag: 'WalletSync');
 
+      if (eventName == 'system.maintenance') {
+        AppLogger.info('[WALLET_SYNC] Real-time maintenance update received.', tag: 'WalletSync');
+        ref.read(maintenanceProvider.notifier).applyRealtimeConfig(payload);
+        return;
+      }
+
       if (eventName == 'wallet.updated' || eventName == 'transaction.updated') {
         if (eventName == 'wallet.updated') {
           _showWalletEventBanner(payload);
@@ -428,6 +435,8 @@ class WalletSyncManager {
     _isForeground = true;
     AppLogger.info('[WALLET_SYNC] App resumed. Triggering immediate balance sync and 5s polling...', tag: 'WalletSync');
 
+    ref.read(maintenanceProvider.notifier).onAppResumed();
+
     // Reconnect SSE if offline or dropped in background
     if (!_isConnected && !_isConnecting) {
       _reconnectAttempts = 0;
@@ -443,6 +452,7 @@ class WalletSyncManager {
   void onAppPaused() {
     _isForeground = false;
     AppLogger.info('[WALLET_SYNC] App paused. Suspending 5s balance polling.', tag: 'WalletSync');
+    ref.read(maintenanceProvider.notifier).onAppPaused();
     _balancePollingTimer?.cancel();
     _balancePollingTimer = null;
     _reconnectTimer?.cancel();

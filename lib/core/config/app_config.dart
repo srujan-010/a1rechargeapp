@@ -31,6 +31,11 @@ abstract final class AppConfig {
 
   static late String _initializedBaseUrl;
 
+  static const bool _useLocalBackend = bool.fromEnvironment(
+    'USE_LOCAL_BACKEND',
+    defaultValue: false,
+  );
+
   static const bool _useMockApi = bool.fromEnvironment(
     'USE_MOCK_API',
     defaultValue: false, // Switch to real API
@@ -63,7 +68,9 @@ abstract final class AppConfig {
 
     if (isDevelopment) {
       if (kIsWeb) {
-        _initializedBaseUrl = 'http://localhost:5000/api';
+        _initializedBaseUrl = _useLocalBackend
+            ? 'http://localhost:5000/api'
+            : 'https://a1rechargeapp.onrender.com/api';
       } else if (Platform.isAndroid) {
         // Detect emulator vs physical device
         bool isEmulator = false;
