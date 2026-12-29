@@ -110,11 +110,21 @@ class CommissionService {
       // If no active slab exists for targetAccountType, throw COMMISSION_CONFIGURATION_NOT_FOUND error.
       // NEVER use hardcoded fallback percentages or select wrong accountType!
       if (!commissionRule || commissionRule.status !== 'ACTIVE') {
-        console.log('\n====================================================');
-        console.log('[COMMISSION CONFIG NOT FOUND]');
-        console.log(`Lookup Parameters - accountType: ${targetAccountType}, operatorCode: ${cleanCode}, operatorName: ${cleanName}, serviceType: ${effectiveServiceType}`);
-        console.log('====================================================\n');
-        const err = new Error(`COMMISSION_CONFIGURATION_NOT_FOUND: No active commission slab configured for ${targetAccountType} account type and operator ${cleanCode || cleanName}.`);
+        const aliases = getOperatorCodeAliases(operatorCode || operatorName);
+        const inactiveMatch = await OperatorCommission.findOne({
+          accountType: targetAccountType,
+          status: 'INACTIVE',
+          $or: [
+            ...(cleanCode ? [{ operatorCode: cleanCode }] : []),
+            { operatorCode: { $in: aliases } },
+            ...(cleanName ? [{ operatorName: { $regex: new RegExp(`^${cleanName}$`, 'i') } }] : []),
+          ],
+        }).lean().catch(() => null);
+
+        const reason = inactiveMatch
+          ? `Commission slab for ${targetAccountType} account type and operator ${cleanCode || cleanName} is currently INACTIVE.`
+          : `No active commission slab configured for ${targetAccountType} account type and operator ${cleanCode || cleanName}.`;
+        const err = new Error(`COMMISSION_CONFIGURATION_NOT_FOUND: ${reason}`);
         err.code = 'COMMISSION_CONFIGURATION_NOT_FOUND';
         throw err;
       }
@@ -124,19 +134,33 @@ class CommissionService {
         throw new Error(`[FINANCIAL INTEGRITY ERROR] Invalid grossAmountPaise: ${grossAmountPaise}`);
       }
 
-      const providerPercent = this._safeFloat(commissionRule.providerCommission, 0);
-      const retailerPercent = this._safeFloat(commissionRule.retailerCommission ?? commissionRule.commissionValue, 0);
-      const companyPercent = this._safeFloat(commissionRule.companyCommission, 0);
+      const isFlat = String(commissionRule.commissionType || 'percentage').toLowerCase() === 'flat';
+      const providerVal = this._safeFloat(commissionRule.providerCommission, 0);
+      const retailerVal = this._safeFloat(commissionRule.retailerCommission ?? commissionRule.commissionValue, 0);
+      const companyVal = this._safeFloat(commissionRule.companyCommission, 0);
 
-      const personalPercent = commissionRule.personalCommission != null
+      const personalVal = commissionRule.personalCommission != null
         ? this._safeFloat(commissionRule.personalCommission, 0)
-        : (targetAccountType === 'PERSONAL' ? retailerPercent : 0);
+        : (targetAccountType === 'PERSONAL' ? retailerVal : 0);
 
-      // Deterministic Integer Paise arithmetic
-      const retailerCommissionAmountPaise = Math.round((grossAmountPaise * retailerPercent * 100) / 10000);
-      const providerCommissionAmountPaise = Math.round((grossAmountPaise * providerPercent * 100) / 10000);
-      const companyProfitAmountPaise = Math.round((grossAmountPaise * companyPercent * 100) / 10000);
-      const personalDiscountAmountPaise = Math.round((grossAmountPaise * personalPercent * 100) / 10000);
+      const providerPercent = isFlat ? 0 : providerVal;
+      const retailerPercent = isFlat ? 0 : retailerVal;
+      const companyPercent = isFlat ? 0 : companyVal;
+      const personalPercent = isFlat ? 0 : personalVal;
+
+      // Deterministic Integer Paise arithmetic (supports percentage and flat rupee slabs)
+      const retailerCommissionAmountPaise = isFlat
+        ? Math.min(grossAmountPaise, Math.max(0, Math.round(retailerVal * 100)))
+        : Math.round((grossAmountPaise * retailerVal * 100) / 10000);
+      const providerCommissionAmountPaise = isFlat
+        ? Math.min(grossAmountPaise, Math.max(0, Math.round(providerVal * 100)))
+        : Math.round((grossAmountPaise * providerVal * 100) / 10000);
+      const companyProfitAmountPaise = isFlat
+        ? Math.max(0, Math.round(companyVal * 100))
+        : Math.round((grossAmountPaise * companyVal * 100) / 10000);
+      const personalDiscountAmountPaise = isFlat
+        ? Math.min(grossAmountPaise, Math.max(0, Math.round(personalVal * 100)))
+        : Math.round((grossAmountPaise * personalVal * 100) / 10000);
 
       const netPayablePaise = grossAmountPaise - retailerCommissionAmountPaise;
 

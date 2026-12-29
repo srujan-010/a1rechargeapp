@@ -264,6 +264,7 @@ const updateCommission = async (req, res, next) => {
       providerCommission,
       personalCommission,
       companyCommission,
+      commissionType,
       status,
       serviceType,
     } = req.body;
@@ -303,6 +304,12 @@ const updateCommission = async (req, res, next) => {
     if (personalCommission !== undefined) updateFields.personalCommission = Number(personalCommission);
     if (companyCommission !== undefined) updateFields.companyCommission = Number(companyCommission);
     if (status !== undefined) updateFields.status = String(status).toUpperCase();
+    if (commissionType !== undefined) {
+      const cleanType = String(commissionType).toLowerCase().trim();
+      if (['percentage', 'flat'].includes(cleanType)) {
+        updateFields.commissionType = cleanType;
+      }
+    }
     const cleanServiceType = serviceType ? String(serviceType).toLowerCase().trim() : 'mobile';
     updateFields.serviceType = cleanServiceType;
 
