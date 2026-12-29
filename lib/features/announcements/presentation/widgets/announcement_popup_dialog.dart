@@ -18,10 +18,18 @@ class AnnouncementPopupDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = _priorityColor(announcement.priority);
+    final accent = _priorityAccentColor(announcement.priority);
+    final badgeBg = _priorityBadgeBg(announcement.priority);
     final categoryIcon = _categoryIcon(announcement.category);
-    final operatorLogoUrl = announcement.resolvedOperatorLogoUrl;
+    final logoUrl = announcement.resolvedOperatorLogoUrl ??
+        (announcement.imageUrl.isNotEmpty ? announcement.imageUrl : null);
     final timestamp = announcement.updatedAt ?? announcement.createdAt ?? announcement.startAt;
+    final screenSize = MediaQuery.sizeOf(context);
+    final dialogWidth = (screenSize.width * 0.88).clamp(280.0, 400.0);
+
+    final hasCustomAction = announcement.actionLabel.isNotEmpty &&
+        announcement.actionDestination.isNotEmpty &&
+        onActionTap != null;
 
     return PopScope(
       canPop: !announcement.isBlockingEmergency,
@@ -29,263 +37,197 @@ class AnnouncementPopupDialog extends StatelessWidget {
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
         insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
+          constraints: BoxConstraints(
+            maxWidth: dialogWidth,
+            maxHeight: screenSize.height * 0.82,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Header Banner
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 18, 16, 16),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      accent.withValues(alpha: 0.14),
-                      accent.withValues(alpha: 0.04),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  border: Border(
-                    bottom: BorderSide(color: accent.withValues(alpha: 0.18)),
-                  ),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(categoryIcon, color: accent, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+              // Thin top accent bar
+              Container(height: 5, color: accent),
+
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Priority & Category badges row
+                      Row(
                         children: [
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: badgeBg,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              announcement.priority.label,
+                              style: TextStyle(
+                                color: accent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                 decoration: BoxDecoration(
-                                  color: accent,
+                                  color: const Color(0xFFF1F5F9),
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 child: Text(
-                                  announcement.priority.label,
+                                  announcement.category,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.6,
+                                    color: Color(0xFF475569),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
-                              Text(
-                                announcement.category,
-                                style: TextStyle(
-                                  color: Colors.grey.shade700,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            announcement.title,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF0F172A),
-                              height: 1.25,
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    if (!announcement.isBlockingEmergency)
-                      IconButton(
-                        onPressed: onDismiss,
-                        icon: const Icon(Icons.close_rounded, size: 20),
-                        color: Colors.grey.shade600,
-                        tooltip: 'Dismiss',
-                        visualDensity: VisualDensity.compact,
-                      ),
-                  ],
-                ),
-              ),
 
-              // Body
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (announcement.hasSpecificOperator) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                      const SizedBox(height: 16),
+
+                      // Small operator logo (44x44) + Operator name & Title beside it
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          _SmallOperatorLogo(
+                            logoUrl: logoUrl,
+                            fallbackIcon: categoryIcon,
+                            accentColor: accent,
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (operatorLogoUrl != null && operatorLogoUrl.isNotEmpty) ...[
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(6),
-                                  child: CachedNetworkImage(
-                                    imageUrl: operatorLogoUrl,
-                                    width: 22,
-                                    height: 22,
-                                    fit: BoxFit.contain,
-                                    errorWidget: (_, __, ___) => const Icon(
-                                      Icons.sim_card_rounded,
-                                      size: 18,
-                                      color: Color(0xFF1565C0),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (announcement.hasSpecificOperator) ...[
+                                  Text(
+                                    announcement.operatorName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: accent,
                                     ),
                                   ),
+                                  const SizedBox(height: 2),
+                                ],
+                                Text(
+                                  announcement.title,
+                                  style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF0F172A),
+                                    height: 1.25,
+                                  ),
                                 ),
-                                const SizedBox(width: 8),
-                              ] else ...[
-                                const Icon(
-                                  Icons.sim_card_rounded,
-                                  size: 16,
-                                  color: Color(0xFF1565C0),
-                                ),
-                                const SizedBox(width: 6),
                               ],
-                              Text(
-                                'Operator: ${announcement.operatorName}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF1E293B),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (announcement.imageUrl.isNotEmpty) ...[
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: CachedNetworkImage(
-                            imageUrl: announcement.imageUrl,
-                            width: double.infinity,
-                            height: 150,
-                            fit: BoxFit.cover,
-                            placeholder: (_, __) => Container(
-                              height: 150,
-                              color: const Color(0xFFF1F5F9),
-                              child: const Center(
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              ),
                             ),
-                            errorWidget: (_, __, ___) => const SizedBox.shrink(),
                           ),
-                        ),
-                        const SizedBox(height: 14),
-                      ],
+                        ],
+                      ),
+
+                      const SizedBox(height: 14),
+
+                      // Description
                       Text(
                         announcement.message,
                         style: const TextStyle(
                           fontSize: 14,
-                          height: 1.5,
-                          color: Color(0xFF334155),
+                          height: 1.48,
+                          color: Color(0xFF475569),
                           fontWeight: FontWeight.w500,
                         ),
                       ),
+
                       if (timestamp != null) ...[
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 10),
                         Row(
                           children: [
-                            Icon(Icons.schedule_rounded, size: 14, color: Colors.grey.shade500),
-                            const SizedBox(width: 5),
+                            Icon(Icons.schedule_rounded, size: 13, color: Colors.grey.shade500),
+                            const SizedBox(width: 4),
                             Text(
                               DateFormat('dd MMM yyyy, hh:mm a').format(timestamp),
                               style: TextStyle(
-                                fontSize: 11.5,
-                                color: Colors.grey.shade600,
+                                fontSize: 11,
+                                color: Colors.grey.shade500,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
                           ],
                         ),
                       ],
+
+                      const SizedBox(height: 18),
+
+                      // Bottom Action Buttons: Dismiss (outlined) + Got it (filled orange)
+                      Row(
+                        children: [
+                          if (!announcement.isBlockingEmergency) ...[
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: onDismiss,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF1D4ED8),
+                                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                                  padding: const EdgeInsets.symmetric(vertical: 13),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Dismiss',
+                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
+                          Expanded(
+                            child: ElevatedButton(
+                              onPressed: hasCustomAction ? onActionTap : onDismiss,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFF97316),
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(vertical: 13),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: Text(
+                                hasCustomAction ? announcement.actionLabel : 'Got it',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
-                ),
-              ),
-
-              // Actions
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF8FAFC),
-                  border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    if (!announcement.isBlockingEmergency)
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: onDismiss,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF334155),
-                            side: const BorderSide(color: Color(0xFFCBD5E1)),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          child: const Text(
-                            'Dismiss',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ),
-                    if (announcement.actionLabel.isNotEmpty &&
-                        announcement.actionDestination.isNotEmpty &&
-                        onActionTap != null) ...[
-                      if (!announcement.isBlockingEmergency) const SizedBox(width: 10),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: onActionTap,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF1565C0),
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          child: Text(
-                            announcement.actionLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
                 ),
               ),
             ],
@@ -295,16 +237,29 @@ class AnnouncementPopupDialog extends StatelessWidget {
     );
   }
 
-  static Color _priorityColor(AnnouncementPriority priority) {
+  static Color _priorityAccentColor(AnnouncementPriority priority) {
     switch (priority) {
       case AnnouncementPriority.critical:
         return const Color(0xFFDC2626);
       case AnnouncementPriority.high:
-        return const Color(0xFFD97706);
+        return const Color(0xFFF97316);
       case AnnouncementPriority.medium:
         return const Color(0xFF1565C0);
       case AnnouncementPriority.low:
         return const Color(0xFF0F766E);
+    }
+  }
+
+  static Color _priorityBadgeBg(AnnouncementPriority priority) {
+    switch (priority) {
+      case AnnouncementPriority.critical:
+        return const Color(0xFFFEF2F2);
+      case AnnouncementPriority.high:
+        return const Color(0xFFFFF7ED);
+      case AnnouncementPriority.medium:
+        return const Color(0xFFEFF6FF);
+      case AnnouncementPriority.low:
+        return const Color(0xFFF0FDFA);
     }
   }
 
@@ -319,5 +274,62 @@ class AnnouncementPopupDialog extends StatelessWidget {
     if (c.contains('payment')) return Icons.account_balance_wallet_outlined;
     if (c.contains('important')) return Icons.campaign_rounded;
     return Icons.info_outline_rounded;
+  }
+}
+
+class _SmallOperatorLogo extends StatelessWidget {
+  const _SmallOperatorLogo({
+    required this.logoUrl,
+    required this.fallbackIcon,
+    required this.accentColor,
+  });
+
+  final String? logoUrl;
+  final IconData fallbackIcon;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (logoUrl == null || logoUrl!.isEmpty) {
+      return Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: accentColor.withValues(alpha: 0.12),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(fallbackIcon, color: accentColor, size: 22),
+      );
+    }
+
+    return Container(
+      width: 44,
+      height: 44,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: ClipOval(
+        child: CachedNetworkImage(
+          imageUrl: logoUrl!,
+          width: 40,
+          height: 40,
+          fit: BoxFit.contain,
+          placeholder: (_, __) => Container(
+            color: const Color(0xFFF8FAFC),
+            child: const Center(
+              child: SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 1.8),
+              ),
+            ),
+          ),
+          errorWidget: (_, __, ___) => Icon(fallbackIcon, color: accentColor, size: 22),
+        ),
+      ),
+    );
   }
 }

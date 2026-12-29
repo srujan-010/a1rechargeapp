@@ -13,8 +13,6 @@ import '../../../core/providers/core_providers.dart';
 import '../../../core/utils/startup_tracker.dart';
 import '../../../core/utils/logger.dart';
 import '../../../core/services/background_startup_service.dart';
-import '../../announcements/providers/announcement_provider.dart';
-import '../../announcements/presentation/announcement_dialog.dart';
 import '../../../features/wallet/domain/models/wallet_transaction.dart';
 import '../../notifications/presentation/notifications_providers.dart';
 import '../../wallet_mpin/providers/wallet_mpin_provider.dart';
@@ -37,41 +35,12 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
-  String? _activePopupAnnouncementId;
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       StartupTracker.instance.markDashboardDisplayed();
       BackgroundStartupService.instance.runTasks(ref);
-      ref.read(announcementProvider.notifier).fetchActiveAnnouncements();
-    });
-  }
-
-  void _maybeShowAnnouncementPopup(AnnouncementState annState) {
-    final current = annState.current;
-    if (current == null || !mounted) return;
-    if (_activePopupAnnouncementId == current.id) return;
-
-    _activePopupAnnouncementId = current.id;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final notifier = ref.read(announcementProvider.notifier);
-      notifier.markShown(current);
-      showDialog(
-        context: context,
-        barrierDismissible: !current.isMandatory && !current.isBlockingEmergency,
-        builder: (_) => AnnouncementDialog(
-          announcement: current,
-          onDismiss: () {
-            _activePopupAnnouncementId = null;
-            notifier.dismissAnnouncement(current);
-          },
-        ),
-      ).then((_) {
-        _activePopupAnnouncementId = null;
-      });
     });
   }
 
@@ -103,10 +72,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<AnnouncementState>(announcementProvider, (_, next) {
-      _maybeShowAnnouncementPopup(next);
-    });
-
     AppLogger.info('Dashboard Build Started', tag: 'Dashboard');
     final sessionAsync = ref.watch(sessionProvider);
     final user = sessionAsync.valueOrNull;

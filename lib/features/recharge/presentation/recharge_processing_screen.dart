@@ -285,6 +285,7 @@ class _RechargeProcessingScreenState extends ConsumerState<RechargeProcessingScr
 
     try {
       AppLogger.info('[Riverpod State Invalidated]', tag: 'RechargeProcessing');
+      ref.read(lastRechargeReceiptProvider.notifier).state = finalReceipt;
       ref.invalidate(walletBalanceProvider);
       ref.invalidate(recentTransactionsProvider);
       ref.invalidate(earningsSummaryProvider);
@@ -292,9 +293,11 @@ class _RechargeProcessingScreenState extends ConsumerState<RechargeProcessingScr
       AppLogger.warning('Riverpod invalidation exception: $e', tag: 'RechargeProcessing');
     }
 
-    context.go(RouteNames.dashboard);
-    context.push(
-      RouteNames.rechargeReceipt.replaceFirst(':txnId', finalReceipt.transactionId),
+    final safeTxnId = finalReceipt.transactionId.trim().isNotEmpty
+        ? finalReceipt.transactionId.trim()
+        : 'TXN${DateTime.now().millisecondsSinceEpoch}';
+    context.go(
+      RouteNames.rechargeReceipt.replaceFirst(':txnId', safeTxnId),
       extra: finalReceipt,
     );
   }
@@ -324,6 +327,7 @@ class _RechargeProcessingScreenState extends ConsumerState<RechargeProcessingScr
       if (!mounted) return;
       try {
         AppLogger.info('[Riverpod State Invalidated]', tag: 'RechargeProcessing');
+        ref.read(lastRechargeReceiptProvider.notifier).state = finalReceipt;
         ref.invalidate(walletBalanceProvider);
       } catch (_) {}
 
@@ -363,6 +367,9 @@ class _RechargeProcessingScreenState extends ConsumerState<RechargeProcessingScr
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      try {
+        ref.read(lastRechargeReceiptProvider.notifier).state = fallbackReceipt;
+      } catch (_) {}
       context.go(RouteNames.rechargeFailed, extra: fallbackReceipt);
     });
   }
@@ -398,6 +405,9 @@ class _RechargeProcessingScreenState extends ConsumerState<RechargeProcessingScr
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      try {
+        ref.read(lastRechargeReceiptProvider.notifier).state = receipt;
+      } catch (_) {}
       context.go(RouteNames.rechargePending, extra: receipt);
     });
   }

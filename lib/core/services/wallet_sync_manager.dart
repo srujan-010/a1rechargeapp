@@ -11,6 +11,7 @@ import '../services/connectivity_service.dart';
 import '../services/local_cache_service.dart';
 import '../services/notification_service.dart';
 import '../utils/logger.dart';
+import '../../features/announcements/presentation/announcement_provider.dart';
 import '../../features/dashboard/presentation/dashboard_providers.dart';
 import '../../features/history/presentation/history_providers.dart';
 import '../../features/wallet/domain/models/wallet_transaction.dart';
@@ -285,6 +286,12 @@ class WalletSyncManager {
         return;
       }
 
+      if (eventName == 'announcement.published' || eventName == 'announcement.updated') {
+        AppLogger.info('[WALLET_SYNC] Real-time announcement update received.', tag: 'WalletSync');
+        ref.read(announcementProvider.notifier).fetchActiveAnnouncements(silent: true);
+        return;
+      }
+
       if (eventName == 'wallet.updated' || eventName == 'transaction.updated') {
         if (eventName == 'wallet.updated') {
           _showWalletEventBanner(payload);
@@ -436,6 +443,7 @@ class WalletSyncManager {
     AppLogger.info('[WALLET_SYNC] App resumed. Triggering immediate balance sync and 5s polling...', tag: 'WalletSync');
 
     ref.read(maintenanceProvider.notifier).onAppResumed();
+    ref.read(announcementProvider.notifier).onAppResumed();
 
     // Reconnect SSE if offline or dropped in background
     if (!_isConnected && !_isConnecting) {
@@ -453,6 +461,7 @@ class WalletSyncManager {
     _isForeground = false;
     AppLogger.info('[WALLET_SYNC] App paused. Suspending 5s balance polling.', tag: 'WalletSync');
     ref.read(maintenanceProvider.notifier).onAppPaused();
+    ref.read(announcementProvider.notifier).onAppPaused();
     _balancePollingTimer?.cancel();
     _balancePollingTimer = null;
     _reconnectTimer?.cancel();

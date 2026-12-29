@@ -1,15 +1,76 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../../core/providers/core_providers.dart';
 import '../../../core/utils/logger.dart';
+import '../../../core/utils/result.dart';
 import '../data/announcement_repository.dart';
 import '../domain/models/admin_announcement.dart';
 
 final announcementRepositoryProvider = Provider<AnnouncementRepository>((ref) {
   return AnnouncementRepository(ref.watch(apiClientProvider));
+});
+
+abstract class AnnouncementPrefsStore {
+  Future<String?> getString(String key);
+  Future<void> setString(String key, String value);
+  Future<bool> getBool(String key);
+  Future<void> setBool(String key, bool value);
+}
+
+class HiveAnnouncementPrefsStore implements AnnouncementPrefsStore {
+  final Map<String, dynamic> _memoryFallback = <String, dynamic>{};
+
+  Box<dynamic>? _openBoxOrNull() {
+    try {
+      if (Hive.isBoxOpen('settings_cache')) {
+        return Hive.box('settings_cache');
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  @override
+  Future<String?> getString(String key) async {
+    final box = _openBoxOrNull();
+    if (box != null) {
+      return box.get(key)?.toString();
+    }
+    return _memoryFallback[key]?.toString();
+  }
+
+  @override
+  Future<void> setString(String key, String value) async {
+    _memoryFallback[key] = value;
+    final box = _openBoxOrNull();
+    if (box != null) {
+      await box.put(key, value);
+    }
+  }
+
+  @override
+  Future<bool> getBool(String key) async {
+    final box = _openBoxOrNull();
+    if (box != null) {
+      return box.get(key) == true;
+    }
+    return _memoryFallback[key] == true;
+  }
+
+  @override
+  Future<void> setBool(String key, bool value) async {
+    _memoryFallback[key] = value;
+    final box = _openBoxOrNull();
+    if (box != null) {
+      await box.put(key, value);
+    }
+  }
+}
+
+final announcementPrefsStoreProvider = Provider<AnnouncementPrefsStore>((ref) {
+  return HiveAnnouncementPrefsStore();
 });
 
 class AnnouncementState {
@@ -61,9 +122,13 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
   static const Duration _pollInterval = Duration(seconds: 45);
 
   final Set<String> _shownInSessionIds = <String>{};
+  final Set<String> _readSentInSessionIds = <String>{};
+  final Set<String> _dismissSentInSessionIds = <String>{};
   Timer? _pollTimer;
   String? _activeUserId;
   bool _isFetchingActive = false;
+  bool _isDialogOpen = false;
+  String? _activeDialogAnnouncementId;
 
   @override
   AnnouncementState build() {
@@ -71,18 +136,18 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
 
     ref.listen(sessionProvider, (previous, next) {
       final newUserId = next.valueOrNull?.id;
-      _handleUserChanged(newUserId);
+      _handleUserChanged(newUserId, source: 'session_change');
     });
 
     final initialUserId = ref.read(sessionProvider).valueOrNull?.id;
     if (initialUserId != null && initialUserId.isNotEmpty) {
-      Future.microtask(() => _handleUserChanged(initialUserId));
+      Future.microtask(() => _handleUserChanged(initialUserId, source: 'startup'));
     }
 
     return const AnnouncementState();
   }
 
-  void _handleUserChanged(String? newUserId) {
+  void _handleUserChanged(String? newUserId, {required String source}) {
     final normalized = (newUserId != null && newUserId.trim().isNotEmpty)
         ? newUserId.trim()
         : null;
@@ -91,15 +156,21 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
 
     _activeUserId = normalized;
     _shownInSessionIds.clear();
+    _readSentInSessionIds.clear();
+    _dismissSentInSessionIds.clear();
+    _isDialogOpen = false;
+    _activeDialogAnnouncementId = null;
     _stopPolling();
 
     if (normalized == null) {
+      AppLogger.debug('[Announcement] Session cleared ($source); reset queue.', tag: 'Announcement');
       state = const AnnouncementState();
       return;
     }
 
+    AppLogger.debug('[Announcement] Session active ($source); initializing sync.', tag: 'Announcement');
     state = const AnnouncementState();
-    fetchActiveAnnouncements();
+    fetchActiveAnnouncements(source: source);
     _startPolling();
   }
 
@@ -107,7 +178,7 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
     _stopPolling();
     if (_activeUserId == null) return;
     _pollTimer = Timer.periodic(_pollInterval, (_) {
-      fetchActiveAnnouncements(silent: true);
+      fetchActiveAnnouncements(silent: true, source: 'polling');
     });
   }
 
@@ -122,11 +193,14 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
 
   void onAppResumed() {
     if (_activeUserId == null) return;
-    fetchActiveAnnouncements(silent: true);
+    fetchActiveAnnouncements(silent: true, source: 'app_resume');
     _startPolling();
   }
 
-  Future<void> fetchActiveAnnouncements({bool silent = false}) async {
+  Future<void> fetchActiveAnnouncements({
+    bool silent = false,
+    String source = 'manual',
+  }) async {
     final userId = _activeUserId;
     if (userId == null || _isFetchingActive) return;
 
@@ -141,25 +215,43 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
 
       if (_activeUserId != userId) return;
 
-      await result.when(
-        success: (items) async {
-          final validActive = items.where((a) => a.isActive && !a.isExpired).toList()
-            ..sort((a, b) {
-              final diff = b.priority.weight.compareTo(a.priority.weight);
-              if (diff != 0) return diff;
-              final aTime = a.createdAt ?? a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-              final bTime = b.createdAt ?? b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-              return bTime.compareTo(aTime);
-            });
+      switch (result) {
+        case Success(:final value):
+          // Deduplicate by ID and keep only active, non-expired announcements
+          final seenIds = <String>{};
+          final validActive = <AdminAnnouncement>[];
+          for (final item in value) {
+            if (item.id.isEmpty || !seenIds.add(item.id)) continue;
+            if (item.isActive && !item.isExpired) {
+              validActive.add(item);
+            }
+          }
 
-          final prefs = await SharedPreferences.getInstance();
+          validActive.sort((a, b) {
+            final diff = b.priority.weight.compareTo(a.priority.weight);
+            if (diff != 0) return diff;
+            final aTime = a.createdAt ?? a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final bTime = b.createdAt ?? b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            return bTime.compareTo(aTime);
+          });
+
+          final prefs = ref.read(announcementPrefsStoreProvider);
           final todayKey = _todayDateKey();
           final eligibleQueue = <AdminAnnouncement>[];
 
           for (final item in validActive) {
-            if (_shownInSessionIds.contains(item.id)) continue;
-            if (state.popupQueue.any((queued) => queued.id == item.id)) {
-              eligibleQueue.add(item);
+            if (_shownInSessionIds.contains(item.id)) {
+              AppLogger.debug(
+                '[Announcement] Duplicate prevented (source=$source, id=${item.id}, reason=already_shown_in_session)',
+                tag: 'Announcement',
+              );
+              continue;
+            }
+            if (_activeDialogAnnouncementId == item.id) {
+              AppLogger.debug(
+                '[Announcement] Duplicate prevented (source=$source, id=${item.id}, reason=dialog_currently_open)',
+                tag: 'Announcement',
+              );
               continue;
             }
 
@@ -171,8 +263,18 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
             );
             if (shouldShow) {
               eligibleQueue.add(item);
+            } else {
+              AppLogger.debug(
+                '[Announcement] Skipped by frequency rule (source=$source, id=${item.id}, freq=${item.displayFrequency.name})',
+                tag: 'Announcement',
+              );
             }
           }
+
+          AppLogger.debug(
+            '[Announcement] Fetch complete (source=$source, active=${validActive.length}, queued=${eligibleQueue.length})',
+            tag: 'Announcement',
+          );
 
           state = state.copyWith(
             activeAnnouncements: validActive,
@@ -180,17 +282,18 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
             isLoadingActive: false,
             clearError: true,
           );
-        },
-        failure: (err) async {
-          AppLogger.debug('Announcement fetch skipped/failed: ${err.message}');
+        case Failure(:final error):
+          AppLogger.debug(
+            '[Announcement] Fetch failed (source=$source, error=${error.message})',
+            tag: 'Announcement',
+          );
           state = state.copyWith(
             isLoadingActive: false,
-            error: silent ? null : err.message,
+            error: silent ? null : error.message,
           );
-        },
-      );
+      }
     } catch (e) {
-      AppLogger.debug('Announcement fetch exception: $e');
+      AppLogger.debug('[Announcement] Fetch exception (source=$source, error=$e)', tag: 'Announcement');
       state = state.copyWith(isLoadingActive: false);
     } finally {
       _isFetchingActive = false;
@@ -208,21 +311,19 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
 
       if (_activeUserId != userId) return;
 
-      result.when(
-        success: (items) {
+      switch (result) {
+        case Success(:final value):
           state = state.copyWith(
-            historyAnnouncements: items,
+            historyAnnouncements: value,
             isLoadingHistory: false,
             clearError: true,
           );
-        },
-        failure: (err) {
+        case Failure(:final error):
           state = state.copyWith(
             isLoadingHistory: false,
-            error: err.message,
+            error: error.message,
           );
-        },
-      );
+      }
     } catch (e) {
       state = state.copyWith(
         isLoadingHistory: false,
@@ -231,9 +332,43 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
     }
   }
 
-  void setPopupShowing(bool showing) {
-    if (state.isPopupShowing == showing) return;
-    state = state.copyWith(isPopupShowing: showing);
+  /// Synchronously claims a popup for presentation.
+  /// Returns false if a dialog is already open or if this ID was already shown this session.
+  bool tryClaimPopupForPresentation(String announcementId) {
+    if (_isDialogOpen || state.isPopupShowing) {
+      AppLogger.debug(
+        '[Announcement] Presentation blocked (id=$announcementId, reason=dialog_already_open)',
+        tag: 'Announcement',
+      );
+      return false;
+    }
+    if (_shownInSessionIds.contains(announcementId)) {
+      AppLogger.debug(
+        '[Announcement] Presentation blocked (id=$announcementId, reason=already_shown_in_session)',
+        tag: 'Announcement',
+      );
+      return false;
+    }
+
+    _isDialogOpen = true;
+    _activeDialogAnnouncementId = announcementId;
+    _shownInSessionIds.add(announcementId);
+
+    AppLogger.debug(
+      '[Announcement] Presentation claimed (id=$announcementId)',
+      tag: 'Announcement',
+    );
+
+    state = state.copyWith(isPopupShowing: true);
+    return true;
+  }
+
+  void releasePopupLock() {
+    _isDialogOpen = false;
+    _activeDialogAnnouncementId = null;
+    if (state.isPopupShowing) {
+      state = state.copyWith(isPopupShowing: false);
+    }
   }
 
   Future<void> markPopupPresented(AdminAnnouncement announcement) async {
@@ -243,7 +378,7 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
     _shownInSessionIds.add(announcement.id);
 
     if (announcement.displayFrequency == AnnouncementFrequency.oncePerDay) {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = ref.read(announcementPrefsStoreProvider);
       await prefs.setString(_dayPrefKey(userId, announcement.id), _todayDateKey());
     }
 
@@ -252,9 +387,14 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
     }
   }
 
-  Future<void> dismissAnnouncement(AdminAnnouncement announcement) async {
+  Future<void> dismissAnnouncement(
+    AdminAnnouncement announcement, {
+    String action = 'dismiss',
+  }) async {
     final userId = _activeUserId;
     _shownInSessionIds.add(announcement.id);
+    _isDialogOpen = false;
+    _activeDialogAnnouncementId = null;
 
     final updatedQueue = state.popupQueue.where((a) => a.id != announcement.id).toList();
     final updatedActive = announcement.displayFrequency == AnnouncementFrequency.untilDismissed
@@ -271,8 +411,16 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
       isPopupShowing: false,
     );
 
+    if (!_dismissSentInSessionIds.add(announcement.id)) {
+      AppLogger.debug(
+        '[Announcement] Acknowledgement skipped (id=${announcement.id}, action=$action, reason=already_sent)',
+        tag: 'Announcement',
+      );
+      return;
+    }
+
     if (userId != null) {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = ref.read(announcementPrefsStoreProvider);
       if (announcement.displayFrequency == AnnouncementFrequency.oncePerDay) {
         await prefs.setString(_dayPrefKey(userId, announcement.id), _todayDateKey());
       } else if (announcement.displayFrequency == AnnouncementFrequency.untilDismissed) {
@@ -281,10 +429,16 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
     }
 
     final repo = ref.read(announcementRepositoryProvider);
-    await repo.dismiss(announcement.id);
+    final res = await repo.dismiss(announcement.id);
+    AppLogger.debug(
+      '[Announcement] Acknowledgement complete (id=${announcement.id}, action=$action, success=${res.isSuccess})',
+      tag: 'Announcement',
+    );
   }
 
   Future<void> markAsRead(String announcementId) async {
+    if (!_readSentInSessionIds.add(announcementId)) return;
+
     final updatedHistory = state.historyAnnouncements
         .map((a) => a.id == announcementId ? a.copyWith(isRead: true) : a)
         .toList();
@@ -305,19 +459,18 @@ class AnnouncementNotifier extends Notifier<AnnouncementState> {
     required AdminAnnouncement item,
     required String userId,
     required String todayKey,
-    required SharedPreferences prefs,
+    required AnnouncementPrefsStore prefs,
   }) async {
     switch (item.displayFrequency) {
       case AnnouncementFrequency.everyAppLaunch:
       case AnnouncementFrequency.oncePerSession:
         return !_shownInSessionIds.contains(item.id);
       case AnnouncementFrequency.oncePerDay:
-        final lastShownDay = prefs.getString(_dayPrefKey(userId, item.id));
+        final lastShownDay = await prefs.getString(_dayPrefKey(userId, item.id));
         return lastShownDay != todayKey;
       case AnnouncementFrequency.untilDismissed:
         if (item.isDismissed) return false;
-        final localDismissed = prefs.getBool(_dismissedPrefKey(userId, item.id)) ?? false;
-        return !localDismissed;
+        return !(await prefs.getBool(_dismissedPrefKey(userId, item.id)));
     }
   }
 

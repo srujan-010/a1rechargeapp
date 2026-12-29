@@ -2,6 +2,7 @@
 // Bottom navigation shell scaffold shared across all 5 main tabs.
 // Persistent navigation state via StatefulShellRoute.indexedStack.
 
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,11 @@ import '../core/theme/app_colors.dart';
 import '../core/services/recharge_session_manager.dart';
 
 import '../core/providers/core_providers.dart';
+import '../core/providers/maintenance_provider.dart';
+import '../core/utils/route_resolver.dart';
+import '../features/announcements/domain/models/admin_announcement.dart';
+import '../features/announcements/presentation/announcement_provider.dart';
+import '../features/announcements/presentation/widgets/announcement_popup_dialog.dart';
 
 class ShellScaffold extends ConsumerWidget {
   const ShellScaffold({super.key, required this.shell});
@@ -60,7 +66,12 @@ class ShellScaffold extends ConsumerWidget {
 
     return Scaffold(
       extendBody: true, // Crucial for floating nav bar
-      body: shell,
+      body: Stack(
+        children: [
+          shell,
+          const _AnnouncementPopupHost(),
+        ],
+      ),
       bottomNavigationBar: _CustomBottomNav(
         tabs: activeTabs,
         currentIndex: currentTabIndex,
@@ -77,6 +88,107 @@ class ShellScaffold extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _AnnouncementPopupHost extends ConsumerStatefulWidget {
+  const _AnnouncementPopupHost();
+
+  @override
+  ConsumerState<_AnnouncementPopupHost> createState() => _AnnouncementPopupHostState();
+}
+
+class _AnnouncementPopupHostState extends ConsumerState<_AnnouncementPopupHost> {
+  ProviderSubscription<AnnouncementState>? _announcementSub;
+  ProviderSubscription<MaintenanceState>? _maintenanceSub;
+  bool _postFrameScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _announcementSub = ref.listenManual<AnnouncementState>(
+      announcementProvider,
+      (_, next) => _scheduleCheck(next),
+    );
+    _maintenanceSub = ref.listenManual<MaintenanceState>(
+      maintenanceProvider,
+      (_, __) => _scheduleCheck(ref.read(announcementProvider)),
+    );
+    _scheduleCheck(ref.read(announcementProvider));
+  }
+
+  @override
+  void dispose() {
+    _announcementSub?.close();
+    _maintenanceSub?.close();
+    super.dispose();
+  }
+
+  void _scheduleCheck(AnnouncementState state) {
+    if (_postFrameScheduled) return;
+    final userSession = ref.read(sessionProvider).valueOrNull;
+    final maintenance = ref.read(maintenanceProvider);
+    if (userSession == null || maintenance.isMaintenanceActive) return;
+
+    final popup = state.currentPopup;
+    if (popup == null || state.isPopupShowing) return;
+
+    final notifier = ref.read(announcementProvider.notifier);
+    if (!notifier.tryClaimPopupForPresentation(popup.id)) return;
+
+    _postFrameScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _postFrameScheduled = false;
+      if (!mounted) {
+        notifier.releasePopupLock();
+        return;
+      }
+      _presentAnnouncementDialog(popup);
+    });
+  }
+
+  Future<void> _presentAnnouncementDialog(AdminAnnouncement announcement) async {
+    final notifier = ref.read(announcementProvider.notifier);
+    unawaited(notifier.markPopupPresented(announcement));
+
+    var handledDismiss = false;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: !announcement.isBlockingEmergency,
+        builder: (dialogContext) {
+          return AnnouncementPopupDialog(
+            announcement: announcement,
+            onDismiss: () {
+              handledDismiss = true;
+              Navigator.of(dialogContext).pop();
+              notifier.dismissAnnouncement(announcement, action: 'dismiss');
+            },
+            onActionTap: announcement.actionLabel.isNotEmpty &&
+                    announcement.actionDestination.isNotEmpty
+                ? () {
+                    handledDismiss = true;
+                    Navigator.of(dialogContext).pop();
+                    notifier.dismissAnnouncement(announcement, action: 'action');
+                    if (mounted) {
+                      final target = RouteResolver.resolve(announcement.actionDestination);
+                      context.go(target);
+                    }
+                  }
+                : null,
+          );
+        },
+      );
+    } finally {
+      if (!handledDismiss) {
+        await notifier.dismissAnnouncement(announcement, action: 'barrier_or_back');
+      } else {
+        notifier.releasePopupLock();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 class _CustomBottomNav extends StatelessWidget {

@@ -25,7 +25,11 @@ class AnnouncementRepository {
         return Success(response.data!);
       }
       return Failure(
-        ServerException(message: response.message ?? 'Failed to fetch active announcements'),
+        ServerException(
+          message: response.message.isNotEmpty
+              ? response.message
+              : 'Failed to fetch active announcements',
+        ),
       );
     } catch (e) {
       return Failure(ServerException(message: e.toString()));
@@ -63,7 +67,11 @@ class AnnouncementRepository {
         return const Success(null);
       }
       return Failure(
-        ServerException(message: response.message ?? 'Failed to mark announcement as read'),
+        ServerException(
+          message: response.message.isNotEmpty
+              ? response.message
+              : 'Failed to mark announcement as read',
+        ),
       );
     } catch (e) {
       return Failure(ServerException(message: e.toString()));
@@ -79,7 +87,11 @@ class AnnouncementRepository {
         return const Success(null);
       }
       return Failure(
-        ServerException(message: response.message ?? 'Failed to dismiss announcement'),
+        ServerException(
+          message: response.message.isNotEmpty
+              ? response.message
+              : 'Failed to dismiss announcement',
+        ),
       );
     } catch (e) {
       return Failure(ServerException(message: e.toString()));

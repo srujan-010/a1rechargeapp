@@ -7,6 +7,8 @@ import '../../../core/utils/app_navigation.dart';
 import '../../../core/utils/route_resolver.dart';
 import '../../../core/widgets/loading_skeleton.dart';
 import '../domain/models/app_notification.dart';
+import '../../announcements/presentation/announcement_provider.dart';
+import '../../announcements/presentation/widgets/admin_announcements_tab.dart';
 import 'notifications_providers.dart';
 
 
@@ -60,7 +62,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
     final unreadCount = notifications?.where((n) => !n.isRead).length ?? 0;
 
-    return Scaffold(
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -106,8 +110,57 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             ),
           const SizedBox(width: 8),
         ],
+        bottom: TabBar(
+          labelColor: const Color(0xFF2563EB),
+          unselectedLabelColor: const Color(0xFF64748B),
+          indicatorColor: const Color(0xFF2563EB),
+          indicatorWeight: 2.5,
+          labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+          tabs: [
+            const Tab(text: 'Notifications'),
+            Tab(
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final unreadAnn = ref.watch(
+                    announcementProvider.select((s) => s.unreadHistoryCount),
+                  );
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Announcements'),
+                      if (unreadAnn > 0) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2563EB),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '$unreadAnn',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
-      body: _buildBody(context, notificationsAsync, notifications),
+      body: TabBarView(
+        children: [
+          _buildBody(context, notificationsAsync, notifications),
+          const AdminAnnouncementsTab(),
+        ],
+      ),
+    ),
     );
   }
 

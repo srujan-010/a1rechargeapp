@@ -1,5 +1,6 @@
 require('dotenv').config();
 const axios = require('axios');
+const logger = require('../utils/logger');
 
 // Centralized WhatsApp Authentication Constants
 const AUTH_MESSAGE_ID = process.env.FAST2SMS_AUTH_MESSAGE_ID || process.env.FAST2SMS_AUTH_TEMPLATE_ID || "27018";
@@ -217,11 +218,6 @@ class Fast2SMSService {
 
     const fullUrl = `${this.whatsappApiUrl}?message_id=${config.rechargeTemplateId}&phone_number_id=${PHONE_NUMBER_ID}&numbers=${cleanedMobile}&variables_values=${encodedVariables}`;
 
-    console.log('════════════════════════════════════════════════════════════════');
-    console.log(`[FAST2SMS RECHARGE SUCCESS REQUEST]`);
-    console.log(`- HTTP Method: GET`);
-    console.log(`- Full Request URL: ${fullUrl}`);
-
     try {
       const response = await axios.get(fullUrl, {
         headers: {
@@ -231,20 +227,13 @@ class Fast2SMSService {
         timeout: 10000,
       });
 
-      const duration = Date.now() - startTime;
-      console.log(`[FAST2SMS RECHARGE SUCCESS RESPONSE] HTTP Status: ${response.status} (${duration}ms)`);
-      console.log(`- Complete Fast2SMS Response Body:`, JSON.stringify(response.data, null, 2));
-      console.log('════════════════════════════════════════════════════════════════');
-
       return {
         success: true,
         data: response.data,
       };
     } catch (error) {
-      const duration = Date.now() - startTime;
-      const errorMsg = error.response?.data?.message || error.response?.data || error.message;
-      console.error(`[FAST2SMS RECHARGE SUCCESS FAILURE] Duration: ${duration}ms, Error:`, errorMsg);
-      console.log('════════════════════════════════════════════════════════════════');
+      const errorMsg = error.response?.data?.message || error.message;
+      logger.error('Messaging', `Recharge WhatsApp notification failed: ${errorMsg}`);
       return {
         success: false,
         error: errorMsg,

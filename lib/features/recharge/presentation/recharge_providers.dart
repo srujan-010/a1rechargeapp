@@ -24,6 +24,10 @@ final rechargeRepositoryProvider = Provider<RechargeRepository>((ref) {
   return RechargeRepositoryImpl(apiClient: ref.watch(apiClientProvider));
 });
 
+/// Holds the most recent RechargeReceipt so GoRouter transitions or extra-less
+/// route rebuilds never lose receipt data and show "Invalid Receipt".
+final lastRechargeReceiptProvider = StateProvider<RechargeReceipt?>((ref) => null);
+
 final planApiServiceProvider = Provider<PlanApiService>((ref) {
   return PlanApiService(ref.watch(apiClientProvider));
 });

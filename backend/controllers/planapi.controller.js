@@ -1,4 +1,5 @@
 const planApiService = require('../services/planapi.service');
+const logger = require('../utils/logger');
 const operatorDetectCache = new Map();
 const OPERATOR_CACHE_TTL_MS = 30 * 60 * 1000;
 
@@ -16,7 +17,6 @@ const detectMobileOperator = async (req, res, next) => {
     if (!force && operatorDetectCache.has(cleanMobile)) {
       const cached = operatorDetectCache.get(cleanMobile);
       if (now - cached.timestamp < OPERATOR_CACHE_TTL_MS) {
-        console.log(`[PLAN API Cache Hit] Mobile: ${cleanMobile}`);
         return res.status(200).json(cached.result);
       }
     }
@@ -28,7 +28,7 @@ const detectMobileOperator = async (req, res, next) => {
 
     res.status(200).json(result);
   } catch (error) {
-    console.error('[PlanAPI Proxy Error]', error.message);
+    logger.error('Plans', `Failed to fetch plans: ${error.message}`);
     res.status(500).json({ success: false, message: 'Failed to fetch from PlanAPI' });
   }
 };
@@ -67,40 +67,17 @@ const fetchMobilePlans = async (req, res, next) => {
     }
 
     const plansApiOpCode = resolvePlansApiOperatorCode(targetOp, selectedPlanType);
-    const opDisplayName = typeof targetOp === 'object' ? targetOp.name : operatorcode;
-
-    console.log('\n====================================================');
-    console.log('[PLAN API OPERATOR MAPPING]');
-    console.log(`displayName=${opDisplayName}`);
-    console.log(`planType=${selectedPlanType || 'TOPUP'}`);
-    console.log(`plansApiOperatorCode=${plansApiOpCode}`);
-    console.log('====================================================\n');
-
-    console.log('\n====================================================');
-    console.log('[PLAN API REQUEST]');
-    console.log(`operatorName=${opDisplayName}`);
-    console.log(`planType=${selectedPlanType || 'TOPUP'}`);
-    console.log(`plansApiOperatorCode=${plansApiOpCode}`);
-    console.log(`circleCode=${circle}`);
-    console.log(`mobile=${mobile || 'N/A'}`);
-    console.log('====================================================\n');
-
     const result = await planApiService.fetchMobilePlans(plansApiOpCode, circle);
 
-    console.log('\n====================================================');
-    console.log('[PLAN API RESPONSE]');
-    if (result && result.data) {
-      console.log(`httpStatus=200`);
-      console.log(`ERROR=${result.data.ERROR}`);
-      console.log(`STATUS=${result.data.STATUS}`);
-      console.log(`MESSAGE=${result.data.Message || result.data.MESSAGE || 'N/A'}`);
-      console.log(`RDATA=${result.data.RDATA ? (Array.isArray(result.data.RDATA) ? `${result.data.RDATA.length} plans` : (typeof result.data.RDATA === 'object' ? Object.keys(result.data.RDATA).length + ' categories' : 'populated')) : 'null'}`);
+    if (result && result.success) {
+      logger.info('Plans', 'Plans fetched successfully');
+    } else {
+      logger.warn('Plans', 'Failed to fetch plans: provider returned unsuccessful status');
     }
-    console.log('====================================================\n');
 
     res.status(200).json(result);
   } catch (error) {
-    console.error('[PlanAPI Proxy Error]', error.message);
+    logger.error('Plans', `Failed to fetch plans: ${error.message}`);
     res.status(500).json({ success: false, message: 'Failed to fetch from PlanAPI' });
   }
 };
@@ -115,7 +92,7 @@ const detectDthOperator = async (req, res, next) => {
     const result = await planApiService.detectDthOperator(mobile);
     res.status(200).json(result);
   } catch (error) {
-    console.error('[PlanAPI Proxy Error]', error.message);
+    logger.error('Plans', `Failed to fetch plans: ${error.message}`);
     res.status(500).json({ success: false, message: 'Failed to fetch from PlanAPI' });
   }
 };
@@ -130,7 +107,7 @@ const fetchDthCustomerInfo = async (req, res, next) => {
     const result = await planApiService.fetchDthCustomerInfo(mobile, operatorcode);
     res.status(200).json(result);
   } catch (error) {
-    console.error('[PlanAPI Proxy Error]', error.message);
+    logger.error('Plans', `Failed to fetch plans: ${error.message}`);
     res.status(500).json({ success: false, message: 'Failed to fetch from PlanAPI' });
   }
 };
@@ -158,36 +135,15 @@ const fetchDthPlans = async (req, res, next) => {
     }
 
     const plansApiOpCode = resolvePlansApiOperatorCode(targetOp || operatorcode);
-    const opName = targetOp ? targetOp.name : (
-      operatorcode === '24' ? 'AIRTEL DTH' :
-      operatorcode === '25' ? 'DISH TV' :
-      operatorcode === '26' ? 'RELIANCE BIGTV' :
-      operatorcode === '27' ? 'SUN DIRECT' :
-      operatorcode === '28' ? 'TATA SKY' :
-      operatorcode === '29' ? 'VIDEOCON D2H' : operatorcode
-    );
-    const opId = targetOp ? (targetOp._id || targetOp.id).toString() : 'N/A';
-    const rechargeCode = targetOp ? (targetOp.a1TopupCode || targetOp.code) : 'N/A';
-
-    console.log('\n====================================================');
-    console.log('[PLAN API OPERATOR RESOLUTION]');
-    console.log(`operatorId=${opId}`);
-    console.log(`operatorName=${opName}`);
-    console.log(`rechargeCode=${rechargeCode}`);
-    console.log(`plansApiCode=${plansApiOpCode}`);
-    console.log(`serviceType=DTH`);
-    console.log('====================================================\n');
-
-    console.log('\n====================================================');
-    console.log('[PLAN API REQUEST]');
-    console.log(`operatorcode=${plansApiOpCode}`);
-    console.log(`circle=N/A`);
-    console.log('====================================================\n');
-
     const result = await planApiService.fetchDthPlans(plansApiOpCode);
+    if (result && result.success) {
+      logger.info('Plans', 'Plans fetched successfully');
+    } else {
+      logger.warn('Plans', 'Failed to fetch plans: provider returned unsuccessful status');
+    }
     res.status(200).json(result);
   } catch (error) {
-    console.error('[PlanAPI Proxy Error]', error.message);
+    logger.error('Plans', `Failed to fetch plans: ${error.message}`);
     res.status(500).json({ success: false, message: 'Failed to fetch from PlanAPI' });
   }
 };
@@ -205,7 +161,7 @@ const checkLastRecharge = async (req, res) => {
     const result = await planApiService.checkLastRecharge(mobileNumber, operatorCode);
     return res.status(200).json(result);
   } catch (error) {
-    console.error('[PlanAPI Controller checkLastRecharge Error]:', error.message);
+    logger.error('Plans', `Failed to fetch plans: ${error.message}`);
     return res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -223,7 +179,7 @@ const checkRechargeExpiry = async (req, res) => {
     const result = await planApiService.checkRechargeExpiry(mobileNumber, operatorCode);
     return res.status(200).json(result);
   } catch (error) {
-    console.error('[PlanAPI Controller checkRechargeExpiry Error]:', error.message);
+    logger.error('Plans', `Failed to fetch plans: ${error.message}`);
     return res.status(500).json({ success: false, message: error.message });
   }
 };

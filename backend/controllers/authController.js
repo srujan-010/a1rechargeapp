@@ -6,6 +6,7 @@ const Wallet = require('../models/Wallet');
 const Bank = require('../models/Bank');
 const Kyc = require('../models/Kyc');
 const Otp = require('../models/Otp');
+const logger = require('../utils/logger');
 const Notification = require('../models/Notification');
 const notificationService = require('../services/notification.service');
 const generateRetailerId = require('../utils/generateRetailerId');
@@ -154,21 +155,13 @@ const sendOtp = async (req, res, next) => {
       lastSentAt: new Date(),
     });
 
-    console.log('════════════════════════════════════════════════════════════════');
-    console.log('[SEND LOGIN OTP LOGS]');
-    console.log(`- Cleaned Mobile Number: ${mobile.length === 10 ? '******' + mobile.slice(-4) : mobile}`);
-    console.log(`- Purpose: LOGIN_OTP`);
-    console.log(`- Stored OTP Hash: ${otpHash}`);
-    console.log(`- MongoDB Save Result ID: ${storedOtpRecord._id}`);
-    console.log(`- Expiry Time: ${expiresAt.toISOString()}`);
-
     // Send Login OTP via Fast2SMS WhatsApp API
     let fast2smsResult;
     try {
       fast2smsResult = await fast2smsService.sendLoginOtp({ mobile, otp });
     } catch (smsErr) {
       await Otp.deleteOne({ _id: storedOtpRecord._id }).catch(() => {});
-      console.error('[SEND LOGIN OTP PROVIDER ERROR]:', smsErr.message);
+      logger.error('Auth', `OTP provider error: ${smsErr.message}`);
       return res.status(503).json({
         success: false,
         code: 'OTP_DELIVERY_FAILED',
@@ -178,7 +171,7 @@ const sendOtp = async (req, res, next) => {
 
     if (!fast2smsResult || fast2smsResult.success === false) {
       await Otp.deleteOne({ _id: storedOtpRecord._id }).catch(() => {});
-      console.error('[SEND LOGIN OTP PROVIDER REJECTED]:', JSON.stringify(fast2smsResult?.data || {}));
+      logger.warn('Auth', `OTP delivery rejected for ${logger.maskPhone(mobile)}`);
       return res.status(502).json({
         success: false,
         code: 'OTP_DELIVERY_REJECTED',
@@ -186,8 +179,7 @@ const sendOtp = async (req, res, next) => {
       });
     }
 
-    console.log(`- Fast2SMS Send Result:`, JSON.stringify(fast2smsResult, null, 2));
-    console.log('════════════════════════════════════════════════════════════════');
+    logger.info('Auth', `Login OTP sent to ${logger.maskPhone(mobile)}`);
 
     res.status(200).json({
       success: true,
@@ -211,21 +203,14 @@ const verifyOtp = async (req, res, next) => {
     const mobile = cleanMobile(rawMobile);
     const enteredOtp = String(otp || '').trim();
 
-    const maskedMobile = mobile.length === 10 ? `******${mobile.slice(-4)}` : mobile;
-
-    console.log('════════════════════════════════════════════════════════════════');
-    console.log('[VERIFY LOGIN OTP LOGS]');
-    console.log(`- Cleaned Mobile Number: ${maskedMobile}`);
-    console.log(`- Purpose: LOGIN_OTP`);
+    const maskedMobile = logger.maskPhone(mobile);
 
     if (!mobile || mobile.length !== 10) {
-      console.error(`[VERIFY OTP FAILURE REASON]: Invalid Mobile Number (${rawMobile})`);
       res.status(400);
       throw new Error('Please provide a valid 10-digit mobile number.');
     }
 
     if (!enteredOtp || enteredOtp.length !== 6) {
-      console.error(`[VERIFY OTP FAILURE REASON]: Invalid OTP length`);
       res.status(400);
       throw new Error('Please enter a valid 6-digit OTP.');
     }
@@ -238,25 +223,20 @@ const verifyOtp = async (req, res, next) => {
     const otpRecord = await Otp.findOne({ mobile, purpose: 'login' });
 
     if (!otpRecord) {
-      console.error(`[VERIFY OTP FAILURE REASON]: OTP Record Not Found in MongoDB for mobile: ${maskedMobile} with purpose: login`);
+      logger.warn('Auth', `OTP verification failed (not found) for ${maskedMobile}`);
       res.status(400);
       throw new Error('OTP has expired or is invalid. Please request a new OTP.');
     }
 
-    console.log(`- Found MongoDB OTP Record ID: ${otpRecord._id}`);
-    console.log(`- Stored Hash in DB: ${otpRecord.otpHash}`);
-    console.log(`- Current Attempts: ${otpRecord.attempts}/${OTP_MAX_ATTEMPTS}`);
-    console.log(`- Expires At: ${otpRecord.expiresAt.toISOString()} (Current: ${new Date().toISOString()})`);
-
     if (otpRecord.expiresAt < new Date()) {
-      console.error(`[VERIFY OTP FAILURE REASON]: OTP Expired`);
+      logger.warn('Auth', `OTP expired for ${maskedMobile}`);
       await Otp.deleteOne({ _id: otpRecord._id });
       res.status(400);
       throw new Error('OTP has expired. Please request a new OTP.');
     }
 
     if (otpRecord.attempts >= OTP_MAX_ATTEMPTS) {
-      console.error(`[VERIFY OTP FAILURE REASON]: Max Attempts Exceeded (${otpRecord.attempts})`);
+      logger.warn('Auth', `OTP max attempts exceeded for ${maskedMobile}`);
       await Otp.deleteOne({ _id: otpRecord._id });
       res.status(400);
       throw new Error('Maximum verification attempts exceeded. Please request a new OTP.');
@@ -264,10 +244,9 @@ const verifyOtp = async (req, res, next) => {
 
     // Verify OTP hash
     const isMatch = await bcrypt.compare(enteredOtp, otpRecord.otpHash);
-    console.log(`- bcrypt.compare() Match Result: ${isMatch}`);
 
     if (!isMatch) {
-      console.error(`[VERIFY OTP FAILURE REASON]: Hash Mismatch`);
+      logger.warn('Auth', `Invalid OTP attempt for ${maskedMobile}`);
       otpRecord.attempts += 1;
       await otpRecord.save();
 
@@ -282,8 +261,7 @@ const verifyOtp = async (req, res, next) => {
       throw new Error(`Invalid OTP. ${attemptsLeft} attempt(s) remaining.`);
     }
 
-    console.log('[VERIFY OTP SUCCESS]: Login OTP Verified successfully!');
-    console.log('════════════════════════════════════════════════════════════════');
+    logger.info('Auth', `Login OTP verified for ${maskedMobile}`);
 
     // OTP Verified -> Delete OTP record
     await Otp.deleteOne({ _id: otpRecord._id });

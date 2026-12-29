@@ -401,7 +401,6 @@ const getDthOperators = async (req, res, next) => {
 const getDthPacks = async (req, res, next) => {
   try {
     const { operatorId, search } = req.query;
-    console.log(`\n[DTH PACKS] Controller Entered: getDthPacks`);
     if (!operatorId) {
       return res.status(400).json({ success: false, message: 'operatorId is required' });
     }
@@ -414,7 +413,7 @@ const getDthPacks = async (req, res, next) => {
       plans: packs
     });
   } catch (error) {
-    console.error(`[DTH PACKS] Controller Error: ${error.message}`);
+    console.error(`[Plans] Failed to fetch plans: ${error.message}`);
     next(error);
   }
 };

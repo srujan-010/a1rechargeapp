@@ -45,22 +45,11 @@ class PendingRechargeWorker {
         return;
       }
 
-      console.log(`\n====================================================`);
-      console.log(`[Worker] Found ${pendingTransactions.length} pending transactions to verify.`);
-      console.log(`====================================================`);
-
       for (const transaction of pendingTransactions) {
-        console.log(`\n----------------------------------------------------`);
-        console.log(`[Worker] Processing Pending Transaction:`);
-        console.log(`  Mongo Transaction ID: ${transaction._id}`);
-        console.log(`  Order ID: ${transaction.orderId}`);
-        console.log(`  Current Status: ${transaction.status}`);
-        console.log(`----------------------------------------------------`);
-
         await this.processTransaction(transaction);
       }
     } catch (error) {
-      console.error('[Worker] Error in Pending Recharge Worker:', error.message);
+      console.error('[Recharge] Pending worker error:', error.message);
     } finally {
       this.isRunning = false;
     }
@@ -69,29 +58,23 @@ class PendingRechargeWorker {
   async processTransaction(transaction) {
     try {
       if (!transaction || !transaction.orderId) {
-        console.error('[Worker ERROR] Invalid transaction record or missing orderId. Skipping reconciliation attempt.');
+        console.error('[Recharge] Pending worker skipped invalid transaction record.');
         return;
       }
 
       // Reviewer Isolation Double-Lock Guard
       const reviewerService = require('../services/reviewer.service');
       if (transaction.providerName === 'TEST_REVIEWER_SANDBOX' || (await reviewerService.isReviewerUserId(transaction.userId))) {
-        console.log(`[Worker] Skipping reviewer test transaction ${transaction.orderId}`);
         return;
       }
 
       // Step 1: Verify Mongo query by looking up document by orderId
       const foundDoc = await RechargeTransaction.findOne({ orderId: transaction.orderId });
-      console.log(`\n[Worker] Mongo Query Verification for orderId '${transaction.orderId}':`);
       if (!foundDoc) {
-        console.error(`  ERROR: Query returned NULL. orderId=${transaction.orderId}`);
         return;
       }
-      console.log(`  Returned Document ID: ${foundDoc._id}`);
-      console.log(`  Returned Status: ${foundDoc.status}`);
 
       if (!foundDoc.providerRequestSent && (foundDoc.paymentMethod === 'RAZORPAY_UPI' || foundDoc.paymentMethod === 'RAZORPAY' || foundDoc.razorpayPaymentId)) {
-        console.log(`[Worker] Executing missing A1Topup recharge for order ${foundDoc.orderId}`);
         const rechargeController = require('../controllers/recharge.controller');
         const globalTx = await Transaction.findOne({ referenceId: foundDoc.orderId });
         await rechargeController.dispatchA1TopupRecharge({ transaction: foundDoc, globalTransaction: globalTx, userId: foundDoc.userId });
@@ -99,11 +82,7 @@ class PendingRechargeWorker {
       }
 
       // Step 2: Query A1 Provider for status lookup
-      console.log(`\n[Worker] A1 Lookup:`);
-      console.log(`  Order ID: ${transaction.orderId}`);
       const statusResponse = await a1TopupProvider.status(transaction.orderId);
-      console.log(`  Provider Response:`, JSON.stringify(statusResponse.rawResponse || statusResponse, null, 2));
-      console.log(`  Provider Status: ${statusResponse.status}`);
 
       const safeProviderTxId = (!statusResponse.providerTransactionId || statusResponse.providerTransactionId === 'N/A') ? null : statusResponse.providerTransactionId;
       const now = new Date();
@@ -119,15 +98,6 @@ class PendingRechargeWorker {
             completedAt: now,
           }
         };
-
-        // Immediately before updating MongoDB print details
-        console.log(`\n====================================================`);
-        console.log(`[Worker] Immediately Before Updating MongoDB:`);
-        console.log(`  Old Status: ${transaction.status}`);
-        console.log(`  New Status: SUCCESS`);
-        console.log(`  Query used:`, JSON.stringify(updateQuery));
-        console.log(`  Update fields:`, JSON.stringify(updateFields.$set, null, 2));
-        console.log(`====================================================`);
 
         // Atomic State Transition
         const updated = await RechargeTransaction.findOneAndUpdate(

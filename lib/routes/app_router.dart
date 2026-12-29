@@ -38,6 +38,7 @@ import '../features/recharge/presentation/recharge_processing_screen.dart';
 import '../features/recharge/presentation/recharge_pending_screen.dart';
 import '../features/recharge/presentation/recharge_failed_screen.dart';
 import '../features/recharge/domain/models/recharge_result.dart';
+import '../features/recharge/presentation/recharge_providers.dart';
 
 import '../features/dth/presentation/dth_recharge_screen.dart';
 import '../features/dth/presentation/dth_plans_screen.dart';
@@ -568,9 +569,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: RouteNames.rechargeReceipt,
         name: 'mobile-recharge-receipt',
         pageBuilder: (c, s) {
-          final receipt = s.extra as RechargeReceipt?;
+          final receipt = _resolveRechargeReceipt(s, ref);
           if (receipt == null) {
-            return _fadePage(state: s, child: const Scaffold(body: Center(child: Text('Invalid Receipt'))));
+            return _fadePage(state: s, child: const _ReceiptUnavailableScreen());
           }
           return _fadePage(state: s, child: RechargeReceiptScreen(receipt: receipt));
         },
@@ -587,9 +588,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: RouteNames.rechargePending,
         name: 'recharge-pending',
         pageBuilder: (c, s) {
-          final receipt = s.extra as RechargeReceipt?;
+          final receipt = _resolveRechargeReceipt(s, ref);
           if (receipt == null) {
-            return _fadePage(state: s, child: const Scaffold(body: Center(child: Text('Invalid Pending Receipt'))));
+            return _fadePage(state: s, child: const _ReceiptUnavailableScreen());
           }
           return _fadePage(state: s, child: RechargePendingScreen(receipt: receipt));
         },
@@ -598,9 +599,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: RouteNames.rechargeFailed,
         name: 'recharge-failed',
         pageBuilder: (c, s) {
-          final receipt = s.extra as RechargeReceipt?;
+          final receipt = _resolveRechargeReceipt(s, ref);
           if (receipt == null) {
-            return _fadePage(state: s, child: const Scaffold(body: Center(child: Text('Invalid Failure Receipt'))));
+            return _fadePage(state: s, child: const _ReceiptUnavailableScreen());
           }
           return _fadePage(state: s, child: RechargeFailedScreen(receipt: receipt));
         },
@@ -625,9 +626,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: RouteNames.dthReceipt,
         name: 'dth-receipt',
         pageBuilder: (c, s) {
-          final receipt = s.extra as RechargeReceipt?;
+          final receipt = _resolveRechargeReceipt(s, ref);
           if (receipt == null) {
-            return _fadePage(state: s, child: const Scaffold(body: Center(child: Text('Invalid Receipt'))));
+            return _fadePage(state: s, child: const _ReceiptUnavailableScreen());
           }
           return _fadePage(state: s, child: DthReceiptScreen(receipt: receipt));
         },
@@ -981,6 +982,75 @@ class _PlaceholderScreen extends StatelessWidget {
       appBar: AppBar(title: Text(title)),
       body: Center(
         child: Text('$title — coming soon'),
+      ),
+    );
+  }
+}
+
+RechargeReceipt? _resolveRechargeReceipt(GoRouterState s, Ref ref) {
+  final extra = s.extra;
+  if (extra is RechargeReceipt) {
+    return extra;
+  }
+  if (extra is Map) {
+    try {
+      return RechargeReceipt.fromJson(Map<String, dynamic>.from(extra));
+    } catch (_) {}
+  }
+  final cached = ref.read(lastRechargeReceiptProvider);
+  if (cached == null) return null;
+  final txnId = s.pathParameters['txnId'];
+  if (txnId != null && txnId.isNotEmpty && cached.transactionId != txnId) {
+    return cached;
+  }
+  return cached;
+}
+
+class _ReceiptUnavailableScreen extends StatelessWidget {
+  const _ReceiptUnavailableScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Transaction Receipt'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.go(RouteNames.dashboard),
+        ),
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.receipt_long_rounded, size: 56, color: Color(0xFF64748B)),
+              const SizedBox(height: 16),
+              const Text(
+                'Receipt details are no longer in memory.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'You can view the latest status and full receipt from Transaction History.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: () => context.go(RouteNames.dashboard),
+                child: const Text('Back to Dashboard'),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () => context.go(RouteNames.transactionHistory),
+                child: const Text('Open Transaction History'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

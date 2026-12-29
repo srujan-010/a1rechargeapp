@@ -1,5 +1,6 @@
 const RechargeTransaction = require('../models/RechargeTransaction');
 const dthStatusService = require('../services/dthStatus.service');
+const logger = require('../utils/logger');
 
 let isRunning = false;
 let timerId = null;
@@ -13,7 +14,6 @@ class DthStatusWorker {
    */
   async processPendingDth() {
     if (isRunning) {
-      console.log('[DTH Worker] Previous execution still running, skipping tick.');
       return;
     }
 
@@ -31,25 +31,21 @@ class DthStatusWorker {
         return;
       }
 
-      console.log(`[DTH Worker] Found ${pendingTxns.length} pending DTH transaction(s) to verify.`);
-
       for (const txn of pendingTxns) {
         // Reviewer Isolation Double-Lock Guard
         const reviewerService = require('../services/reviewer.service');
         if (txn.providerName === 'TEST_REVIEWER_SANDBOX' || (await reviewerService.isReviewerUserId(txn.userId))) {
-          console.log(`[DTH Worker] Skipping reviewer test transaction ${txn.orderId}`);
           continue;
         }
 
-        console.log(`[DTH Worker] Processing Pending DTH Transaction: Order ID=${txn.orderId}, Mongo ID=${txn._id}`);
         try {
           await dthStatusService.checkDthStatus(txn.orderId);
         } catch (err) {
-          console.error(`[DTH Worker] Error checking order ${txn.orderId}:`, err.message);
+          logger.error('DTH', `Status check failed for order ${txn.orderId}: ${err.message}`);
         }
       }
     } catch (error) {
-      console.error('[DTH Worker] Execution Error:', error.message);
+      logger.error('DTH', `Pending status worker error: ${error.message}`);
     } finally {
       isRunning = false;
     }
@@ -61,12 +57,9 @@ class DthStatusWorker {
    */
   start(intervalMs = 30000) {
     if (timerId) {
-      console.log('[DTH Worker] Worker is already running.');
       return;
     }
 
-    console.log(`[DTH Worker] Started polling every ${intervalMs / 1000} seconds.`);
-    
     // Initial run
     this.processPendingDth();
 
@@ -82,7 +75,6 @@ class DthStatusWorker {
     if (timerId) {
       clearInterval(timerId);
       timerId = null;
-      console.log('[DTH Worker] Worker stopped.');
     }
   }
 }
