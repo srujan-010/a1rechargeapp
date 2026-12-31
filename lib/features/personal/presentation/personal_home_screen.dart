@@ -37,7 +37,6 @@ class PersonalHomeScreen extends ConsumerWidget {
 
   Future<void> _onRefresh(WidgetRef ref) async {
     ref.invalidate(personalSavingsProvider);
-    ref.invalidate(currentPlanProvider);
     ref.invalidate(frequentNumbersProvider);
     await Future.wait([
       ref.read(personalSavingsProvider.future).catchError(
@@ -48,7 +47,6 @@ class PersonalHomeScreen extends ConsumerWidget {
               totalCompletedCount: 0,
             ),
           ),
-      ref.read(currentPlanProvider.future).catchError((_) => null),
       ref.read(personalContactsProvider.notifier).refreshContacts(),
       ref.read(historyTransactionsProvider.notifier).syncAuthoritative(clearCache: false),
     ]);
@@ -208,17 +206,7 @@ class PersonalHomeScreen extends ConsumerWidget {
 
               const SliverToBoxAdapter(child: SizedBox(height: PersonalTheme.spaceXl)),
 
-              // C. Current Plan
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: PersonalTheme.pagePadding),
-                  child: _CompactCurrentPlanCard(),
-                ),
-              ),
-
-              const SliverToBoxAdapter(child: SizedBox(height: PersonalTheme.spaceXl)),
-
-              // D. Secondary: Frequently Contacted / Recent Contacts
+              // C. Secondary: Frequently Contacted / Recent Contacts
               const SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: PersonalTheme.pagePadding),
@@ -728,237 +716,6 @@ class _SavingsMetric extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _CompactCurrentPlanCard extends ConsumerWidget {
-  const _CompactCurrentPlanCard();
-
-  String? _logoUrlFor(String operatorCode, String operatorName) {
-    final combined = '${operatorCode.toLowerCase()} ${operatorName.toLowerCase()}';
-    if (combined.contains('jio') || combined == 'rc' || combined == 'jo') {
-      return TransactionAssets.operatorLogoUrls['jio'];
-    }
-    if (combined.contains('airtel')) return TransactionAssets.operatorLogoUrls['airtel'];
-    if (combined.contains('vi') || combined.contains('vodafone') || combined.contains('idea')) {
-      return TransactionAssets.operatorLogoUrls['vi'];
-    }
-    if (combined.contains('bsnl')) return TransactionAssets.operatorLogoUrls['bsnl'];
-    return null;
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final planAsync = ref.watch(currentPlanProvider);
-
-    return planAsync.when(
-      loading: () => const SkeletonBox(width: double.infinity, height: 112, borderRadius: 14),
-      error: (_, __) => const SizedBox.shrink(),
-      data: (plan) {
-        final hasPlanData = plan != null &&
-            plan.cardType != 'NO_PLAN' &&
-            (plan.cardType == 'PLAN_STATUS' ||
-                plan.validity != null ||
-                plan.expiryDate != null ||
-                plan.daysRemaining != null ||
-                plan.amount > 0);
-
-        if (!hasPlanData) {
-          return PersonalSurface(
-            padding: const EdgeInsets.fromLTRB(16, 12, 12, 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: PersonalTheme.primarySoft,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.sim_card_outlined, color: PersonalTheme.primary, size: 22),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Your Current Plan', style: PersonalTheme.supportingTitle),
-                      SizedBox(height: 2),
-                      Text(
-                        'No active recharge plan found',
-                        style: PersonalTheme.itemSubtitle,
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => context.push(RouteNames.mobileRecharge),
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 40)),
-                  child: const Text(
-                    'View Plans',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-
-        final isExpired = plan.colorState == 'EXPIRED';
-        final isRed = plan.colorState == 'RED';
-        final isAmber = plan.colorState == 'AMBER';
-
-        final Color statusColor = (isExpired || isRed)
-            ? const Color(0xFFDC2626)
-            : isAmber
-                ? const Color(0xFFB45309)
-                : const Color(0xFF15803D);
-        final Color statusBg = (isExpired || isRed)
-            ? const Color(0xFFFEE2E2)
-            : isAmber
-                ? const Color(0xFFFEF3C7)
-                : const Color(0xFFDCFCE7);
-        final String statusLabel = isExpired ? 'Expired' : 'Active Plan';
-
-        final validityParts = <String>[];
-        if (plan.validity != null && plan.validity!.trim().isNotEmpty) {
-          validityParts.add(plan.validity!.trim());
-        } else if (plan.daysRemaining != null) {
-          validityParts.add('${plan.daysRemaining} days left');
-        }
-        if (plan.expiryDate != null && plan.expiryDate!.trim().isNotEmpty) {
-          final parsedExp = DateTime.tryParse(plan.expiryDate!.trim());
-          final formattedExp = parsedExp != null
-              ? DateFormat('dd MMM yyyy').format(parsedExp.toLocal())
-              : plan.expiryDate!.trim();
-          validityParts.add('Valid till $formattedExp');
-        }
-        final validityText = validityParts.join(' • ');
-        final logoUrl = _logoUrlFor(plan.operatorCode, plan.operatorName);
-
-        return PersonalSurface(
-          padding: const EdgeInsets.fromLTRB(16, 12, 12, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      const Text('Your Current Plan', style: PersonalTheme.supportingTitle),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: statusBg,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              statusLabel,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: statusColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  TextButton(
-                    onPressed: () => context.push(RouteNames.mobileRecharge),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    child: const Text(
-                      'View Details',
-                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: PersonalTheme.background,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: PersonalTheme.border),
-                    ),
-                    child: logoUrl != null
-                        ? CachedNetworkImage(
-                            imageUrl: logoUrl,
-                            fit: BoxFit.contain,
-                            errorWidget: (_, __, ___) => const Icon(
-                              Icons.sim_card_rounded,
-                              color: PersonalTheme.primary,
-                              size: 20,
-                            ),
-                          )
-                        : const Icon(Icons.sim_card_rounded, color: PersonalTheme.primary, size: 20),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          plan.operatorName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: PersonalTheme.itemTitle,
-                        ),
-                        if (plan.mobileNumber.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            plan.mobileNumber,
-                            style: PersonalTheme.itemSubtitle,
-                          ),
-                        ],
-                        if (validityText.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            validityText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: PersonalTheme.caption,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    CurrencyFormatter.fromPaise((plan.amount * 100).round()),
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: PersonalTheme.textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

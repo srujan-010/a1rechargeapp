@@ -2,9 +2,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../../../core/utils/route_resolver.dart';
+import '../../../notifications/presentation/notification_formatter.dart';
 import '../../domain/models/admin_announcement.dart';
 import '../announcement_provider.dart';
 import 'announcement_popup_dialog.dart';
@@ -318,10 +318,10 @@ class _AnnouncementHistoryCard extends StatelessWidget {
                       if (date != null) ...[
                         const SizedBox(width: 8),
                         Text(
-                          DateFormat('dd MMM, hh:mm a').format(date),
+                          NotificationFormatter.formatTimestamp(date),
                           style: const TextStyle(
                             fontSize: 11.5,
-                            color: Color(0xFF94A3B8),
+                            color: Color(0xFF64748B),
                           ),
                         ),
                       ],

@@ -190,9 +190,7 @@ void main() {
     expect(find.text('Recharge & Pay Bills'), findsOneWidget);
 
     final mainScrollable = find.byType(Scrollable).first;
-    await tester.scrollUntilVisible(find.text('Your Current Plan'), 200, scrollable: mainScrollable);
-    expect(find.text('Your Current Plan'), findsOneWidget);
-    expect(find.text('Active Plan'), findsOneWidget);
+    expect(find.text('Your Current Plan'), findsNothing);
 
     // Recent Contacts matched with phone contact "Mother"
     await tester.scrollUntilVisible(find.text('Recent Contacts'), 200, scrollable: mainScrollable);

@@ -3,16 +3,20 @@ import '../../../core/providers/core_providers.dart';
 import '../data/notifications_repository_impl.dart';
 import '../domain/models/app_notification.dart';
 import '../domain/notifications_repository.dart';
+import 'notification_formatter.dart';
 
 final notificationsRepositoryProvider = Provider<NotificationsRepository>((ref) {
   return NotificationsRepositoryImpl(ref.watch(apiClientProvider));
 });
 
-// Provides just the unread count efficiently
+// Provides just the unread count efficiently, respecting account-type separation
 final unreadNotificationsCountProvider = Provider<int>((ref) {
   final notifs = ref.watch(notificationsProvider).valueOrNull;
   if (notifs == null) return 0;
-  return notifs.where((n) => !n.isRead).length;
+  final isPersonal = ref.watch(sessionProvider).valueOrNull?.isPersonal ?? false;
+  return notifs
+      .where((n) => !n.isRead && NotificationFormatter.isVisibleForAccount(n, isPersonal: isPersonal))
+      .length;
 });
 
 class NotificationsNotifier extends AutoDisposeAsyncNotifier<List<AppNotification>> {
@@ -20,6 +24,7 @@ class NotificationsNotifier extends AutoDisposeAsyncNotifier<List<AppNotificatio
   bool _hasMore = true;
   bool get hasMore => _hasMore;
   bool _isLoadingMore = false;
+  bool get isLoadingMore => _isLoadingMore;
 
   @override
   Future<List<AppNotification>> build() async {

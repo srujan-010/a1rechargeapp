@@ -6,6 +6,8 @@
 //   3. Operator Registry
 //   4. WidgetsBinding & UI Overlay Settings
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/utils/logger.dart';
@@ -25,24 +27,44 @@ Future<void> bootstrap(Widget app) async {
   await LocalCacheService.initialize();
   AppLogger.info('Bootstrap: Hive Initialization Completed', tag: 'Bootstrap');
 
+  // Determine whether the device is a compact phone (< 600dp shortest side).
+  // Large-screen devices (tablets, foldables, ChromeOS) must remain unrestricted
+  // for resizability and orientation per Google Play large-screen guidelines.
+  final firstView = ui.PlatformDispatcher.instance.views.isNotEmpty
+      ? ui.PlatformDispatcher.instance.views.first
+      : null;
+  final shortestLogicalSide = firstView != null && firstView.devicePixelRatio > 0
+      ? firstView.physicalSize.shortestSide / firstView.devicePixelRatio
+      : 0.0;
+  final isCompactPhone = shortestLogicalSide > 0 && shortestLogicalSide < 600;
+
   // 2. Initialize environment, operator registry, and orientation in parallel
   await Future.wait([
     AppConfig.init(),
     OperatorRegistry.instance.initialize(),
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-    ]),
+    if (isCompactPhone)
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ])
+    else
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]),
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
   ]);
 
-  // Set system UI overlay style (transparent status bar)
+  // Set system UI overlay icon brightness without setting deprecated
+  // statusBarColor / systemNavigationBarColor on Android 15+ edge-to-edge.
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.dark,
       statusBarBrightness: Brightness.light,
-      systemNavigationBarColor: Colors.white,
       systemNavigationBarIconBrightness: Brightness.dark,
+      systemNavigationBarContrastEnforced: false,
     ),
   );
 

@@ -45,9 +45,9 @@ abstract final class AppTheme {
           iconTheme: const IconThemeData(color: AppColors.textPrimary),
           actionsIconTheme: const IconThemeData(color: AppColors.textPrimary),
           systemOverlayStyle: SystemUiOverlayStyle.dark.copyWith(
-            statusBarColor: Colors.transparent,
             statusBarBrightness: Brightness.light,
             statusBarIconBrightness: Brightness.dark,
+            systemNavigationBarContrastEnforced: false,
           ),
         ),
 
