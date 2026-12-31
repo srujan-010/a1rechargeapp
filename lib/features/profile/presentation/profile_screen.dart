@@ -79,6 +79,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget build(BuildContext context) {
     final sessionAsync = ref.watch(sessionProvider);
     final user = sessionAsync.valueOrNull;
+    final bool isPersonal = user?.isPersonal ?? false;
 
     final secPinState = ref.watch(securityPinProvider);
     final bool isSecPinConfigured = secPinState.securityPinConfigured ?? (user?.hasSecurityPin ?? false);
@@ -158,15 +159,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               : 'Set up 6-digit PIN for app security',
                           onTap: () => context.push(RouteNames.securityPin),
                         ),
-                        const _Divider(),
-                        _ProfileMenuItem(
-                          icon: Icons.payment_outlined,
-                          label: 'Wallet MPIN',
-                          subtitle: isWalletMpinConfigured
-                              ? 'Authorize wallet payments'
-                              : 'Set up 6-digit payment MPIN',
-                          onTap: () => context.push(RouteNames.walletMpin),
-                        ),
+                        if (!isPersonal) ...[
+                          const _Divider(),
+                          _ProfileMenuItem(
+                            icon: Icons.payment_outlined,
+                            label: 'Wallet MPIN',
+                            subtitle: isWalletMpinConfigured
+                                ? 'Authorize wallet payments'
+                                : 'Set up 6-digit payment MPIN',
+                            onTap: () => context.push(RouteNames.walletMpin),
+                          ),
+                        ],
                         const _Divider(),
                         _ProfileMenuItem(
                           icon: Icons.fingerprint,

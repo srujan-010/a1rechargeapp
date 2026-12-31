@@ -31,7 +31,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.a1recharge.app"
+        applicationId = "com.a1rechargevts.com"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

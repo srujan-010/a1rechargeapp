@@ -34,7 +34,7 @@ class ShellScaffold extends ConsumerWidget {
   static const _personalTabs = [
     _TabItem(icon: Icons.home_outlined, activeIcon: Icons.home, label: 'Home'),
     _TabItem(icon: Icons.history_outlined, activeIcon: Icons.history, label: 'History'),
-    _TabItem(icon: Icons.grid_view_outlined, activeIcon: Icons.grid_view, label: 'Services'),
+    _TabItem(icon: Icons.local_offer_outlined, activeIcon: Icons.local_offer_rounded, label: 'Offers'),
     _TabItem(icon: Icons.person_outline, activeIcon: Icons.person, label: 'Profile'),
   ];
 

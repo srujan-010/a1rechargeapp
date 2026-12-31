@@ -373,3 +373,157 @@ final lastSuccessfulRechargeProvider = FutureProvider.autoDispose<LastSuccessful
   }
   return null;
 });
+
+class SavedNumber {
+  const SavedNumber({
+    required this.mobileNumber,
+    required this.contactName,
+    required this.operatorCode,
+    required this.operatorName,
+    this.circleCode,
+    this.lastRechargeAmount = 0.0,
+    this.isCustom = false,
+  });
+
+  final String mobileNumber;
+  final String contactName;
+  final String operatorCode;
+  final String operatorName;
+  final String? circleCode;
+  final double lastRechargeAmount;
+  final bool isCustom;
+
+  SavedNumber copyWith({
+    String? mobileNumber,
+    String? contactName,
+    String? operatorCode,
+    String? operatorName,
+    String? circleCode,
+    double? lastRechargeAmount,
+    bool? isCustom,
+  }) {
+    return SavedNumber(
+      mobileNumber: mobileNumber ?? this.mobileNumber,
+      contactName: contactName ?? this.contactName,
+      operatorCode: operatorCode ?? this.operatorCode,
+      operatorName: operatorName ?? this.operatorName,
+      circleCode: circleCode ?? this.circleCode,
+      lastRechargeAmount: lastRechargeAmount ?? this.lastRechargeAmount,
+      isCustom: isCustom ?? this.isCustom,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'mobileNumber': mobileNumber,
+        'contactName': contactName,
+        'operatorCode': operatorCode,
+        'operatorName': operatorName,
+        'circleCode': circleCode,
+        'lastRechargeAmount': lastRechargeAmount,
+        'isCustom': isCustom,
+      };
+
+  factory SavedNumber.fromJson(Map<String, dynamic> json) {
+    final rawOpName = json['operatorName'] as String? ?? '';
+    final rawOpCode = json['operatorCode'] as String? ?? '';
+    return SavedNumber(
+      mobileNumber: json['mobileNumber'] as String? ?? '',
+      contactName: json['contactName'] as String? ?? '',
+      operatorCode: rawOpCode,
+      operatorName: OperatorFormatter.getDisplayOperatorName(
+        rawOpName.isNotEmpty ? rawOpName : rawOpCode,
+      ),
+      circleCode: json['circleCode'] as String?,
+      lastRechargeAmount: (json['lastRechargeAmount'] as num?)?.toDouble() ?? 0.0,
+      isCustom: json['isCustom'] == true,
+    );
+  }
+}
+
+class SavedNumbersNotifier extends AsyncNotifier<List<SavedNumber>> {
+  String get _userId => ref.read(sessionProvider).valueOrNull?.id ?? 'guest';
+  String get _savedKey => 'personal_saved_numbers_$_userId';
+  String get _hiddenKey => 'personal_hidden_frequent_numbers_$_userId';
+
+  @override
+  Future<List<SavedNumber>> build() async {
+    ref.watch(sessionProvider.select((s) => s.valueOrNull?.id));
+    final cache = LocalCacheService.instance;
+
+    final rawSaved = cache.get<List<dynamic>>(cache.settingsBox, _savedKey) ?? [];
+    final customList = rawSaved
+        .whereType<Map>()
+        .map((m) => SavedNumber.fromJson(Map<String, dynamic>.from(m)))
+        .where((n) => n.mobileNumber.isNotEmpty)
+        .toList();
+
+    final rawHidden = cache.get<List<dynamic>>(cache.settingsBox, _hiddenKey) ?? [];
+    final hiddenSet = rawHidden.map((e) => e.toString()).toSet();
+
+    List<FrequentNumber> frequent = [];
+    try {
+      frequent = await ref.watch(frequentNumbersProvider.future);
+    } catch (_) {}
+
+    final byMobile = <String, SavedNumber>{};
+    for (final item in customList) {
+      byMobile[item.mobileNumber] = item;
+    }
+    for (final freq in frequent) {
+      if (freq.mobileNumber.isEmpty || hiddenSet.contains(freq.mobileNumber)) continue;
+      if (!byMobile.containsKey(freq.mobileNumber)) {
+        byMobile[freq.mobileNumber] = SavedNumber(
+          mobileNumber: freq.mobileNumber,
+          contactName: 'My ${freq.operatorName}',
+          operatorCode: freq.operatorCode,
+          operatorName: freq.operatorName,
+          circleCode: freq.circleCode,
+          lastRechargeAmount: freq.lastRechargeAmount,
+          isCustom: false,
+        );
+      }
+    }
+
+    return byMobile.values.toList();
+  }
+
+  Future<void> addOrUpdateNumber(SavedNumber entry, {String? previousMobile}) async {
+    final current = List<SavedNumber>.from(state.valueOrNull ?? []);
+    if (previousMobile != null && previousMobile != entry.mobileNumber) {
+      current.removeWhere((e) => e.mobileNumber == previousMobile);
+    }
+    final idx = current.indexWhere((e) => e.mobileNumber == entry.mobileNumber);
+    final updatedEntry = entry.copyWith(isCustom: true);
+    if (idx >= 0) {
+      current[idx] = updatedEntry;
+    } else {
+      current.insert(0, updatedEntry);
+    }
+
+    await _persistCustom(current);
+    state = AsyncData(current);
+  }
+
+  Future<void> deleteNumber(String mobileNumber) async {
+    final current = List<SavedNumber>.from(state.valueOrNull ?? []);
+    current.removeWhere((e) => e.mobileNumber == mobileNumber);
+    await _persistCustom(current);
+
+    final cache = LocalCacheService.instance;
+    final rawHidden = cache.get<List<dynamic>>(cache.settingsBox, _hiddenKey) ?? [];
+    final hiddenSet = rawHidden.map((e) => e.toString()).toSet()..add(mobileNumber);
+    await cache.put(cache.settingsBox, _hiddenKey, hiddenSet.toList());
+
+    state = AsyncData(current);
+  }
+
+  Future<void> _persistCustom(List<SavedNumber> list) async {
+    final cache = LocalCacheService.instance;
+    final customOnly = list.where((e) => e.isCustom).map((e) => e.toJson()).toList();
+    await cache.put(cache.settingsBox, _savedKey, customOnly);
+  }
+}
+
+final savedNumbersProvider = AsyncNotifierProvider<SavedNumbersNotifier, List<SavedNumber>>(
+  SavedNumbersNotifier.new,
+);

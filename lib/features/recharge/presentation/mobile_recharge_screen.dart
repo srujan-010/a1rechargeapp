@@ -22,6 +22,10 @@ import '../../../core/utils/operator_normalizer.dart';
 import '../../../core/utils/plan_category_normalizer.dart';
 import '../../../core/utils/plan_description_parser.dart';
 import 'widgets/recent_contacts_list.dart';
+import '../../../core/providers/core_providers.dart';
+import '../../personal/presentation/personal_contacts_provider.dart';
+import '../../personal/presentation/personal_design_system.dart';
+import '../../personal/presentation/widgets/contact_picker_screen.dart';
 
 class MobileRechargeScreen extends ConsumerStatefulWidget {
   const MobileRechargeScreen({super.key});
@@ -531,6 +535,7 @@ class _MobileRechargeScreenState extends ConsumerState<MobileRechargeScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(rechargeFlowProvider);
     final walletBalanceAsync = ref.watch(walletBalanceProvider);
+    final isPersonal = ref.watch(sessionProvider).valueOrNull?.isPersonal ?? false;
     
     final bool hasOperator = state.operator != null && state.circle != null;
     final bool hasPlan = state.customAmountPaise != null && state.customAmountPaise! > 0;
@@ -559,34 +564,35 @@ class _MobileRechargeScreenState extends ConsumerState<MobileRechargeScreen> {
             Expanded(
               child: CustomScrollView(
                 slivers: [
-                  // ── Wallet Balance Header ──
-                  SliverToBoxAdapter(
-                    child: Container(
-                      color: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.account_balance_wallet, color: AppColors.textSecondary, size: 20),
-                              const SizedBox(width: 8),
-                              const Text('Wallet Balance: ', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-                              walletBalanceAsync.when(
-                                data: (b) => Text(CurrencyFormatter.fromPaiseNoDecimal(b.availablePaise), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                loading: () => const SkeletonBox(width: 50, height: 14),
-                                error: (_, __) => const Text('Error', style: TextStyle(color: AppColors.error, fontSize: 12)),
-                              ),
-                            ],
-                          ),
-                          InkWell(
-                            onTap: () => context.push(RouteNames.walletTopup),
-                            child: const Text('+ Add Money', style: TextStyle(color: AppColors.primaryBlue, fontWeight: FontWeight.bold, fontSize: 13)),
-                          )
-                        ],
+                  // ── Wallet Balance Header (Retailer Only) ──
+                  if (!isPersonal)
+                    SliverToBoxAdapter(
+                      child: Container(
+                        color: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 10),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.account_balance_wallet, color: AppColors.textSecondary, size: 20),
+                                const SizedBox(width: 8),
+                                const Text('Wallet Balance: ', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                                walletBalanceAsync.when(
+                                  data: (b) => Text(CurrencyFormatter.fromPaiseNoDecimal(b.availablePaise), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                  loading: () => const SkeletonBox(width: 50, height: 14),
+                                  error: (_, __) => const Text('Error', style: TextStyle(color: AppColors.error, fontSize: 12)),
+                                ),
+                              ],
+                            ),
+                            InkWell(
+                              onTap: () => context.push(RouteNames.walletTopup),
+                              child: const Text('+ Add Money', style: TextStyle(color: AppColors.primaryBlue, fontWeight: FontWeight.bold, fontSize: 13)),
+                            )
+                          ],
+                        ),
                       ),
                     ),
-                  ),
 
                   if (state.isDetecting)
                     const SliverToBoxAdapter(
@@ -733,7 +739,20 @@ class _MobileRechargeScreenState extends ConsumerState<MobileRechargeScreen> {
                                       ),
                                       padding: EdgeInsets.zero,
                                       splashRadius: 24,
-                                      onPressed: _requestContactPermission,
+                                      onPressed: () async {
+                                        if (isPersonal) {
+                                          final picked = await ensureContactsAccessAndPick(context, ref);
+                                          if (picked != null && mounted) {
+                                            _phoneController.text = picked.phoneNumber;
+                                            _phoneController.selection = TextSelection.fromPosition(
+                                              TextPosition(offset: picked.phoneNumber.length),
+                                            );
+                                            _onPhoneChanged(picked.phoneNumber);
+                                          }
+                                        } else {
+                                          await _requestContactPermission();
+                                        }
+                                      },
                                     ),
                                   ),
                                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: AppColors.border.withValues(alpha: 0.5), width: 1.5)),
@@ -753,9 +772,29 @@ class _MobileRechargeScreenState extends ConsumerState<MobileRechargeScreen> {
                   // ── Recent Contacts ──
                   if (!hasOperator && !state.isDetecting)
                     SliverToBoxAdapter(
-                      child: RecentContactsList(
-                        onContactSelected: _onRecentTap,
-                      ),
+                      child: isPersonal
+                          ? _PersonalMobileRecentContacts(
+                              onSelectNumber: (mobile) {
+                                _phoneController.text = mobile;
+                                _phoneController.selection = TextSelection.fromPosition(
+                                  TextPosition(offset: mobile.length),
+                                );
+                                _onPhoneChanged(mobile);
+                              },
+                              onViewAllContacts: () async {
+                                final picked = await ensureContactsAccessAndPick(context, ref);
+                                if (picked != null && mounted) {
+                                  _phoneController.text = picked.phoneNumber;
+                                  _phoneController.selection = TextSelection.fromPosition(
+                                    TextPosition(offset: picked.phoneNumber.length),
+                                  );
+                                  _onPhoneChanged(picked.phoneNumber);
+                                }
+                              },
+                            )
+                          : RecentContactsList(
+                              onContactSelected: _onRecentTap,
+                            ),
                     ),
 
                   // ── Premium Category Selector & Plans ──
@@ -2206,6 +2245,129 @@ class _DetailRow extends StatelessWidget {
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PersonalMobileRecentContacts extends ConsumerWidget {
+  const _PersonalMobileRecentContacts({
+    required this.onSelectNumber,
+    required this.onViewAllContacts,
+  });
+
+  final ValueChanged<String> onSelectNumber;
+  final VoidCallback onViewAllContacts;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final recentContacts = ref.watch(personalRecentContactsProvider);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Recent Contacts',
+                style: PersonalTheme.sectionTitle,
+              ),
+              TextButton(
+                onPressed: onViewAllContacts,
+                style: TextButton.styleFrom(minimumSize: const Size(48, 40)),
+                child: const Text(
+                  'View All Contacts',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          if (recentContacts.isEmpty)
+            PersonalSurface(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  const Icon(Icons.contacts_outlined, color: PersonalTheme.primary, size: 22),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Tap View All Contacts to select a number from your phonebook.',
+                      style: PersonalTheme.itemSubtitle,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            SizedBox(
+              height: 86,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: recentContacts.take(6).length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (context, index) {
+                  final contact = recentContacts[index];
+                  return Material(
+                    color: PersonalTheme.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      onTap: () => onSelectNumber(contact.mobileNumber),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        width: 170,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: PersonalTheme.border),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 18,
+                              backgroundColor: PersonalTheme.primarySoft,
+                              child: Text(
+                                contact.initials,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: PersonalTheme.primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    contact.displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: PersonalTheme.itemTitle,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    contact.mobileNumber,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: PersonalTheme.caption,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
         ],
       ),
     );

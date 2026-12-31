@@ -31,11 +31,28 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   bool _isSearchActive = false;
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
 
   final List<String> _filters = ['All', 'Recharge', 'Wallet', 'Commission', 'Bills', 'Failed', 'Pending'];
 
   @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.pixels >= position.maxScrollExtent - 300) {
+      ref.read(historyTransactionsProvider.notifier).loadMore();
+    }
+  }
+
+  @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -101,14 +118,6 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       return true;
     }).toList();
 
-    AppLogger.info(
-      '[HISTORY DEBUG]\n'
-      'Selected Tab: $_selectedFilter\n'
-      'Parsed Transactions: ${txns.length}\n'
-      'Filtered Transactions: ${filtered.length}',
-      tag: 'HISTORY_DEBUG',
-    );
-
     return filtered;
   }
 
@@ -138,6 +147,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     }
 
     final txnAsync = ref.watch(historyTransactionsProvider);
+    final pagination = ref.watch(historyPaginationProvider);
+    final isPersonal = ref.watch(sessionProvider).valueOrNull?.isPersonal ?? false;
+    final activeFilters = isPersonal
+        ? const ['All', 'Recharge', 'Bills', 'Failed', 'Pending']
+        : _filters;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC), // Premium subtle background
@@ -145,9 +159,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         bottom: false,
         child: RefreshIndicator(
           onRefresh: () async {
-            await ref.read(walletSyncManagerProvider).syncAuthoritativeData();
+            if (isPersonal) {
+              await ref.read(historyTransactionsProvider.notifier).syncAuthoritative(clearCache: false);
+            } else {
+              await ref.read(walletSyncManagerProvider).syncAuthoritativeData();
+            }
           },
           child: CustomScrollView(
+            controller: _scrollController,
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
             slivers: [
             // ── Premium App Bar ─────────────────────────────────────────
@@ -169,12 +188,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     child: Padding(
                       padding: const EdgeInsets.only(top: 56, left: 16, right: 16),
                       child: !_isSearchActive 
-                        ? const Column(
+                        ? Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'View all recharge, wallet & commission activities.',
-                                style: TextStyle(
+                                isPersonal
+                                    ? 'View your recharges and bill payments.'
+                                    : 'View all recharge, wallet & commission activities.',
+                                style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 13,
                                 ),
@@ -250,7 +271,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
-                    children: _filters.map((filter) {
+                    children: activeFilters.map((filter) {
                       final isSelected = _selectedFilter == filter;
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
@@ -266,6 +287,36 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               ),
             ),
             
+            // ── Non-blocking Refresh Error Banner ──────────────────────────
+            if (pagination.refreshError != null)
+              SliverToBoxAdapter(
+                child: Container(
+                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.wifi_off_rounded, color: Color(0xFFDC2626), size: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          pagination.refreshError!,
+                          style: const TextStyle(fontSize: 13, color: Color(0xFF991B1B), fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => ref.read(historyTransactionsProvider.notifier).reload(),
+                        child: const Text('Retry', style: TextStyle(fontWeight: FontWeight.w700)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
             // ── Main Content ───────────────────────────────────────────────
             txnAsync.when(
               loading: () => SliverToBoxAdapter(
@@ -367,9 +418,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 }).toList();
 
                 return MultiSliverList(
-                  groupedTxns: groupedTxns, 
-                  todayTxns: todayTxns, 
-                  showSummary: _selectedFilter == 'All' && _searchQuery.isEmpty
+                  groupedTxns: groupedTxns,
+                  todayTxns: todayTxns,
+                  showSummary: _selectedFilter == 'All' && _searchQuery.isEmpty,
+                  isPersonal: isPersonal,
+                  isLoadingMore: pagination.isLoadingMore,
                 );
               },
             ),
@@ -386,80 +439,109 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
 // ─── MultiSliver Builder ──────────────────────────────────────────────────────
 
+sealed class _HistoryRow {}
+
+class _SummaryRow extends _HistoryRow {
+  _SummaryRow(this.todayTxns);
+  final List<WalletTransaction> todayTxns;
+}
+
+class _DateHeaderRow extends _HistoryRow {
+  _DateHeaderRow(this.label);
+  final String label;
+}
+
+class _TxnRow extends _HistoryRow {
+  _TxnRow(this.txn);
+  final WalletTransaction txn;
+}
+
+class _LoadingMoreRow extends _HistoryRow {}
+
 class MultiSliverList extends StatelessWidget {
   final Map<String, List<WalletTransaction>> groupedTxns;
   final List<WalletTransaction> todayTxns;
   final bool showSummary;
+  final bool isPersonal;
+  final bool isLoadingMore;
 
   const MultiSliverList({
-    super.key, 
-    required this.groupedTxns, 
+    super.key,
+    required this.groupedTxns,
     required this.todayTxns,
     required this.showSummary,
+    required this.isPersonal,
+    this.isLoadingMore = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final slivers = <Widget>[];
+    final rows = <_HistoryRow>[];
 
     if (showSummary) {
-      slivers.add(
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: _AnalyticsSummary(todayTxns: todayTxns),
-          ),
-        ),
-      );
+      rows.add(_SummaryRow(todayTxns));
     }
 
     for (final entry in groupedTxns.entries) {
-      slivers.add(
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
-            child: Row(
-              children: [
-                const Expanded(child: Divider(color: Color(0xFFE2E8F0))),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(
-                    entry.key,
-                    style: const TextStyle(
-                      color: Color(0xFF64748B),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-                const Expanded(child: Divider(color: Color(0xFFE2E8F0))),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      slivers.add(
-        SliverList(
-          delegate: SliverChildBuilderDelegate(
-            (context, index) {
-              final txnItem = entry.value[index];
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: _PremiumHistoryTile(
-                  key: ValueKey(txnItem.id.isNotEmpty ? txnItem.id : txnItem.referenceId),
-                  txn: txnItem,
-                ),
-              );
-            },
-            childCount: entry.value.length,
-          ),
-        ),
-      );
+      rows.add(_DateHeaderRow(entry.key));
+      for (final txnItem in entry.value) {
+        rows.add(_TxnRow(txnItem));
+      }
     }
 
-    return SliverMainAxisGroup(slivers: slivers);
+    if (isLoadingMore) {
+      rows.add(_LoadingMoreRow());
+    }
+
+    return SliverList(
+      delegate: SliverChildBuilderDelegate(
+        (context, index) {
+          final row = rows[index];
+          return switch (row) {
+            _SummaryRow(:final todayTxns) => Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: _AnalyticsSummary(todayTxns: todayTxns, isPersonal: isPersonal),
+              ),
+            _DateHeaderRow(:final label) => Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 10),
+                child: Row(
+                  children: [
+                    const Expanded(child: Divider(color: Color(0xFFE2E8F0))),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        label,
+                        style: const TextStyle(
+                          color: Color(0xFF64748B),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                    const Expanded(child: Divider(color: Color(0xFFE2E8F0))),
+                  ],
+                ),
+              ),
+            _TxnRow(:final txn) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _PremiumHistoryTile(txn: txn),
+              ),
+            _LoadingMoreRow() => const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Center(
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  ),
+                ),
+              ),
+          };
+        },
+        childCount: rows.length,
+      ),
+    );
   }
 }
 
@@ -467,7 +549,8 @@ class MultiSliverList extends StatelessWidget {
 
 class _AnalyticsSummary extends StatelessWidget {
   final List<WalletTransaction> todayTxns;
-  const _AnalyticsSummary({required this.todayTxns});
+  final bool isPersonal;
+  const _AnalyticsSummary({required this.todayTxns, required this.isPersonal});
 
   @override
   Widget build(BuildContext context) {
@@ -528,10 +611,12 @@ class _AnalyticsSummary extends StatelessWidget {
               Expanded(child: _SummaryStat(label: 'Transactions', value: totalCount.toString())),
               const SizedBox(width: 6),
               Expanded(child: _SummaryStat(label: 'Recharges', value: CurrencyFormatter.fromPaise(rechargeVol))),
-              const SizedBox(width: 6),
-              Expanded(child: _SummaryStat(label: 'Commission', value: CurrencyFormatter.fromPaise(commissionVol), valueColor: AppColors.success)),
-              const SizedBox(width: 6),
-              Expanded(child: _SummaryStat(label: 'Wallet Top-up', value: CurrencyFormatter.fromPaise(topupVol))),
+              if (!isPersonal) ...[
+                const SizedBox(width: 6),
+                Expanded(child: _SummaryStat(label: 'Commission', value: CurrencyFormatter.fromPaise(commissionVol), valueColor: AppColors.success)),
+                const SizedBox(width: 6),
+                Expanded(child: _SummaryStat(label: 'Wallet Top-up', value: CurrencyFormatter.fromPaise(topupVol))),
+              ],
             ],
           ),
         ],
@@ -688,13 +773,10 @@ class _PremiumHistoryTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Left: Operator / Service Logo Badge
-                    Hero(
-                      tag: 'txn_icon_${txn.id}',
-                      child: TransactionLogoBadge(
-                        transaction: txn,
-                        size: 46,
-                        borderRadius: 14,
-                      ),
+                    TransactionLogoBadge(
+                      transaction: txn,
+                      size: 46,
+                      borderRadius: 14,
                     ),
                     const SizedBox(width: 14),
                     

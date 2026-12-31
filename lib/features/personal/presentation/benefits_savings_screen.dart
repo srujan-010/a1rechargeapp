@@ -9,7 +9,9 @@ import '../../../core/widgets/empty_state_widget.dart';
 import 'personal_providers.dart';
 
 class BenefitsSavingsScreen extends ConsumerStatefulWidget {
-  const BenefitsSavingsScreen({super.key});
+  const BenefitsSavingsScreen({super.key, this.showBackButton = true});
+
+  final bool showBackButton;
 
   @override
   ConsumerState<BenefitsSavingsScreen> createState() => _BenefitsSavingsScreenState();
@@ -44,10 +46,13 @@ class _BenefitsSavingsScreenState extends ConsumerState<BenefitsSavingsScreen> {
             Text('Save more on every recharge', style: TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.normal)),
           ],
         ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => AppNavigation.pop(context, fallbackRoute: RouteNames.dashboard),
-        ),
+        leading: widget.showBackButton
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => AppNavigation.pop(context, fallbackRoute: RouteNames.dashboard),
+              )
+            : null,
+        automaticallyImplyLeading: widget.showBackButton,
         elevation: 0,
         backgroundColor: Colors.white,
         foregroundColor: AppColors.textPrimary,
@@ -104,7 +109,7 @@ class _BenefitsSavingsScreenState extends ConsumerState<BenefitsSavingsScreen> {
                             ),
                             SizedBox(height: 2),
                             Text(
-                              'Your applicable savings & commission rates',
+                              'Your applicable savings & discount rates',
                               style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                             ),
                           ],

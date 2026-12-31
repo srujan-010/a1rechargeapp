@@ -20,6 +20,7 @@ import '../../commission/presentation/commission_providers.dart';
 import '../../commission/domain/models/commission_slab.dart';
 import '../../../core/widgets/transaction_logo_badge.dart';
 import 'dashboard_providers.dart';
+import '../../personal/presentation/personal_home_screen.dart';
 import '../../personal/presentation/personal_providers.dart';
 import '../../history/presentation/history_providers.dart';
 import '../../recharge/presentation/recharge_providers.dart';
@@ -75,6 +76,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     AppLogger.info('Dashboard Build Started', tag: 'Dashboard');
     final sessionAsync = ref.watch(sessionProvider);
     final user = sessionAsync.valueOrNull;
+    if (user?.isPersonal == true) {
+      return const PersonalHomeScreen();
+    }
     final mpinState = ref.watch(walletMpinProvider);
     AppLogger.info('Dashboard Build Finished: User=${user?.name ?? "Guest/Loading"}', tag: 'Dashboard');
 
