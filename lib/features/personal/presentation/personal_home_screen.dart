@@ -758,7 +758,11 @@ class _CompactCurrentPlanCard extends ConsumerWidget {
       data: (plan) {
         final hasPlanData = plan != null &&
             plan.cardType != 'NO_PLAN' &&
-            (plan.cardType == 'PLAN_STATUS' || plan.validity != null || plan.expiryDate != null);
+            (plan.cardType == 'PLAN_STATUS' ||
+                plan.validity != null ||
+                plan.expiryDate != null ||
+                plan.daysRemaining != null ||
+                plan.amount > 0);
 
         if (!hasPlanData) {
           return PersonalSurface(
@@ -824,7 +828,11 @@ class _CompactCurrentPlanCard extends ConsumerWidget {
           validityParts.add('${plan.daysRemaining} days left');
         }
         if (plan.expiryDate != null && plan.expiryDate!.trim().isNotEmpty) {
-          validityParts.add('Valid till ${plan.expiryDate!.trim()}');
+          final parsedExp = DateTime.tryParse(plan.expiryDate!.trim());
+          final formattedExp = parsedExp != null
+              ? DateFormat('dd MMM yyyy').format(parsedExp.toLocal())
+              : plan.expiryDate!.trim();
+          validityParts.add('Valid till $formattedExp');
         }
         final validityText = validityParts.join(' • ');
         final logoUrl = _logoUrlFor(plan.operatorCode, plan.operatorName);

@@ -509,6 +509,8 @@ const getCurrentPlan = async (req, res) => {
 
     const pendingPlanTxn = await RechargeTransaction.findOne({
       userId: { $in: userIds },
+      serviceType: 'mobile',
+      ...(rawPhone ? { mobileNumber: rawPhone } : {}),
       status: 'PENDING',
     }).sort({ createdAt: -1 }).lean();
 
@@ -535,15 +537,19 @@ const getCurrentPlan = async (req, res) => {
       const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
       let planCache = await UserPlanCache.findOne({ userId: { $in: userIds }, mobileNumber: rawPhone });
 
-      // Helper to find latest monthly/yearly plan transaction amount
+      // Helper to find latest monthly/yearly mobile plan transaction for this user's own number
       const latestMonthlyTxn = await RechargeTransaction.findOne({
         userId: { $in: userIds },
+        serviceType: 'mobile',
+        mobileNumber: rawPhone,
         status: { $in: ['SUCCESS', 'success'] },
         amount: { $gte: 100 },
       }).sort({ createdAt: -1 }).lean();
 
       const planAmount = (planCache && planCache.amount) || (latestMonthlyTxn ? latestMonthlyTxn.amount : 0);
-      const isCacheValid = planCache && (Date.now() - new Date(planCache.fetchedAt).getTime() < TWENTY_FOUR_HOURS_MS) && Boolean(planCache.amount && planCache.amount > 0);
+      const isCacheValid = planCache &&
+        (Date.now() - new Date(planCache.fetchedAt).getTime() < TWENTY_FOUR_HOURS_MS) &&
+        Boolean(planCache.amount && planCache.amount > 0);
 
       if (planCache && isCacheValid && (planCache.expiryDate || planCache.validity)) {
         const expDate = planCache.expiryDate ? new Date(planCache.expiryDate) : null;
@@ -593,24 +599,18 @@ const getCurrentPlan = async (req, res) => {
       try {
         const planApiService = require('../services/planapi.service');
         const opRes = await planApiService.detectMobileOperator(rawPhone);
-        const rawOpName = opRes.success && opRes.data ? (opRes.data.Operator || opRes.data.operator || 'Airtel') : 'Airtel';
-        const opCode = opRes.success && opRes.data ? (opRes.data.OpCode || opRes.data.OperatorCode || opRes.data.operator_code || '2') : '2';
+        const rawOpName = opRes?.success && opRes.data ? (opRes.data.Operator || opRes.data.operator || '') : '';
+        const opCode = opRes?.success && opRes.data ? (opRes.data.OpCode || opRes.data.OperatorCode || opRes.data.operator_code || '') : '';
 
-        const [lastRecRes, expRes] = await Promise.all([
-          planApiService.checkLastRecharge(rawPhone, opCode).catch(() => ({ success: false })),
-          planApiService.checkRechargeExpiry(rawPhone, opCode).catch(() => ({ success: false })),
-        ]);
+        if (rawOpName && opCode) {
+          const [lastRecRes, expRes] = await Promise.all([
+            planApiService.checkLastRecharge(rawPhone, opCode).catch(() => ({ success: false })),
+            planApiService.checkRechargeExpiry(rawPhone, opCode).catch(() => ({ success: false })),
+          ]);
 
-        console.log('[CURRENT_PLAN_DEBUG] Plans API response:', JSON.stringify({
-          mobile: rawPhone,
-          operator: rawOpName,
-          lastRechargeResponse: lastRecRes,
-          expiryResponse: expRes,
-        }, null, 2));
+          const liveAmount = Number(lastRecRes?.data?.amount || lastRecRes?.data?.raw?.Amount || 0) || planAmount;
 
-        const liveAmount = Number(lastRecRes?.data?.amount || lastRecRes?.data?.raw?.Amount || 0) || planAmount;
-
-        if ((expRes.supported && expRes.success && expRes.data && expRes.data.outgoing) || liveAmount > 0) {
+          if (((expRes.supported && expRes.success && expRes.data && expRes.data.outgoing) || liveAmount > 0) && liveAmount > 0) {
           const expDate = (expRes.data && expRes.data.outgoing) ? new Date(expRes.data.outgoing) : null;
           let daysRem = null;
           if (expDate && !isNaN(expDate.getTime())) {
@@ -665,15 +665,18 @@ const getCurrentPlan = async (req, res) => {
               colorState,
             },
           });
+          }
         }
       } catch (err) {
-        console.log('[getCurrentPlan PlansAPI Fetch Warning]:', err.message);
+        // Ignore transient Plans API lookup errors and fall back to verified DB transaction
       }
     }
 
     const latestSuccessPlanTxn = await RechargeTransaction.findOne({
       userId: { $in: userIds },
-      status: 'SUCCESS',
+      serviceType: 'mobile',
+      ...(rawPhone ? { mobileNumber: rawPhone } : {}),
+      status: { $in: ['SUCCESS', 'success'] },
     }).sort({ createdAt: -1 }).lean();
 
     if (latestSuccessPlanTxn && isMonthlyOrYearlyPlan(latestSuccessPlanTxn)) {

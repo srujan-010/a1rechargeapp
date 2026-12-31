@@ -27,7 +27,6 @@ class _FakeWalletRepository implements WalletRepository {
     DateTime? to,
   }) async {
     statementCalls++;
-    await Future<void>.delayed(const Duration(milliseconds: 20));
     if (shouldFailNext) {
       return const Failure(ServerException(message: 'Network error'));
     }
@@ -136,7 +135,9 @@ void main() {
       ),
     );
 
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Transaction History'), findsOneWidget);
     expect(find.text('Wallet'), findsNothing);
@@ -146,7 +147,8 @@ void main() {
     final container = ProviderScope.containerOf(tester.element(find.byType(HistoryScreen)));
     fakeRepo.shouldFailNext = true;
     await container.read(historyTransactionsProvider.notifier).syncAuthoritative(clearCache: false);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Unable to refresh transactions. Please try again.'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);

@@ -72,6 +72,24 @@ void main() {
     expect(normalizeIndianMobile('12345'), isNull);
   });
 
+  test('LastRecharge.fromJson infers PLAN_STATUS from unwrapped /personal/current-plan payload', () {
+    final parsed = LastRecharge.fromJson({
+      'title': 'Your Current Plan',
+      'mobileNumber': '9876543210',
+      'operatorName': 'RELIANCE - JIO',
+      'operatorCode': 'RC',
+      'amount': 299,
+      'validity': '28 Days',
+      'expiryDate': '2027-01-25T00:00:00.000Z',
+      'daysRemaining': 25,
+      'colorState': 'GREEN',
+    });
+
+    expect(parsed.cardType, 'PLAN_STATUS');
+    expect(parsed.amount, 299);
+    expect(parsed.validity, '28 Days');
+  });
+
   test('PersonalContactsNotifier handles permission grant, deny, permanently denied, and search', () async {
     final source = _FakeContactsDataSource();
     final container = ProviderContainer(

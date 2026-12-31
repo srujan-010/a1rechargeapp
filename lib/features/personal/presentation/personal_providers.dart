@@ -147,7 +147,17 @@ class LastRecharge {
     final dataObj = (json['data'] is Map<String, dynamic>) ? (json['data'] as Map<String, dynamic>) : json;
     final lastRec = (json['lastRecharge'] is Map<String, dynamic>) ? (json['lastRecharge'] as Map<String, dynamic>) : null;
 
-    final String cardType = dataObj['cardType'] as String? ?? (json['hasActivePlan'] == true ? 'PLAN_STATUS' : (json['hasLastRecharge'] == true ? 'SUCCESS' : 'NO_PLAN'));
+    final bool inferredPlanStatus = json['hasActivePlan'] == true ||
+        (json['hasActivePlan'] != false &&
+            (dataObj['validity'] != null ||
+                dataObj['expiryDate'] != null ||
+                dataObj['daysRemaining'] != null ||
+                (dataObj['title'] == 'Your Current Plan' &&
+                    ((dataObj['amount'] as num?)?.toDouble() ?? 0) > 0)));
+    final String cardType = dataObj['cardType'] as String? ??
+        (inferredPlanStatus
+            ? 'PLAN_STATUS'
+            : (json['hasLastRecharge'] == true ? 'SUCCESS' : 'NO_PLAN'));
     final String title = dataObj['title'] as String? ?? (cardType == 'PLAN_STATUS' ? 'Your Current Plan' : (cardType == 'SUCCESS' ? 'Your Last Recharge' : 'Your Current Plan'));
 
     final rawOpName = dataObj['operatorName'] as String? ?? (json['operator'] as String? ?? (lastRec != null ? lastRec['operator'] as String? ?? '' : ''));
